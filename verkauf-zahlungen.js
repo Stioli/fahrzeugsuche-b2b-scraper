@@ -271,12 +271,21 @@
     S.root.appendChild(h('div', { class: 'leiste' }, h('div', { class: 'leiste-zeile' }, suchFeld), zeile2, S.chipBox));
     if (S.bestandHinweis) S.root.appendChild(EG.banner(S.bestandHinweis, 'warn'));
     S.listenBox = h('div', { role: 'list' });
-    var kopf = h('div', { class: 'ac-zeile ac-kopfzeile vkz-zeile' },
-      h('span', { class: 'vkz-c-nr', text: 'Nr.' }), h('span', { text: 'Fahrzeug' }), h('span', { class: 'vkz-c-kunde', text: 'Kunde' }),
-      h('span', { class: 'vkz-c-ueb', text: 'Übergabe' }), h('span', { text: 'Zahlungsstand' }), h('span', { class: 'vkz-c-kd', text: 'Ampel Kunde' }), h('span', { class: 'vkz-c-lf', text: 'Ampel Lieferant' }));
-    S.root.appendChild(h('div', { class: 'ac-tabelle' }, kopf, S.listenBox));
+    S.sp = S.sp || { f: {}, sort: null };   // Spaltenfilter und Sortierung bleiben beim Neuzeichnen erhalten (v5.0)
+    S.root.appendChild(h('div', { class: 'ac-tabelle' }, EG.zeilenKopf('vkz-zeile', SPALTEN, S.sp, fuelleListe, S.akten), S.listenBox));
     fuelleListe();
   }
+  /** Spalten der Liste (Kopf mit Sortierung und Filter: EG.zeilenKopf), gleiche Reihenfolge wie akteZeile() */
+  function calc(a) { return S.listCalc[a.id] || { stand: '', kunde: {}, lief: {} }; }
+  var SPALTEN = [
+    { t: 'Nr.', c: 'vkz-c-nr', w: function (a) { return a.interne_nr || ''; }, ph: 'Nr.' },
+    { t: 'Fahrzeug', c: '', w: function (a) { return akteTitel(a) + (a.fin ? ' ' + a.fin : ''); }, s: akteTitel, ph: 'Marke/Modell/FIN' },
+    { t: 'Kunde', c: 'vkz-c-kunde', w: function (a) { return a.kunde_name || ''; }, ph: 'Name' },
+    { t: 'Übergabe', c: 'vkz-c-ueb', w: function (a) { return a.uebergabe_termin ? EG.fmtDatum(a.uebergabe_termin) : ''; }, s: function (a) { return a.uebergabe_termin || ''; }, typ: 'datum', ph: 'z.B. 12.2026' },
+    { t: 'Zahlungsstand', c: '', w: function (a) { return STAND_TEXT[calc(a).stand] || ''; }, wahl: true },
+    { t: 'Ampel Kunde', c: 'vkz-c-kd', w: function (a) { return AMPEL_TEXT[calc(a).kunde.ampel] || ''; }, wahl: true },
+    { t: 'Ampel Lieferant', c: 'vkz-c-lf', w: function (a) { return AMPEL_TEXT[calc(a).lief.ampel] || ''; }, wahl: true }
+  ];
   function fuelleListe() {
     var box = S.listenBox; box.innerHTML = '';
     var l = S.akten.filter(function (a) {
@@ -287,6 +296,7 @@
       var x = a.uebergabe_termin || '9999-12-31', y = b.uebergabe_termin || '9999-12-31';
       return x < y ? -1 : x > y ? 1 : 0;
     });
+    l = EG.zeilenFiltern(l, SPALTEN, S.sp);
     if (!l.length) { box.appendChild(h('div', { class: 'leer', text: S.akten.length ? 'Keine Akten in dieser Ansicht.' : 'Keine laufende Verkaufsakte.' })); return; }
     l.forEach(function (a) { box.appendChild(akteZeile(a)); });
   }

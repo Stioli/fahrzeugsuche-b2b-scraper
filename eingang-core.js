@@ -84,34 +84,93 @@
      spalten: [{ t: 'Titel', c: 'zellklasse', w: function (x) → Text zum Filtern/Sortieren, s: function (x) → Sortierwert (optional),
                  ph: 'Platzhalter', wahl: true = Auswahlfeld statt Textfeld, aus: true = kein Filter/keine Sortierung }]
      st: Zustand je Reiter { f: {Index: Wert}, sort: null | { i, dir: 1 | -1 } }, bleibt beim Neuzeichnen erhalten. */
-  EG.zeilenKopf = function (zeilenKlasse, spalten, st, neu, daten) {
+  /* ---------- Sortierart je Spalte (Version 3.1): Datum → neueste/älteste, Zahl → größte/kleinste, Text → A–Z/Z–A ---------- */
+  var RX_ISO = /^\d{4}-\d{2}-\d{2}/, RX_DE = /^(\d{1,2})\.(\d{1,2})\.(\d{4})/;
+  /** Wert für den Vergleich: Zahl bleibt Zahl, „TT.MM.JJJJ“ → „JJJJ-MM-TT“, „27.900 €“/„1.234,56“/„12 %“ → Zahl, sonst Text. */
+  EG.sortWert = function (v) {
+    if (v == null) return '';
+    if (typeof v === 'number') return isNaN(v) ? '' : v;
+    if (v instanceof Date) return EG.isoDatum(v);
+    var s = String(v).trim();
+    if (!s || s === '–' || s === '-') return '';
+    var m = RX_DE.exec(s);
+    if (m) return m[3] + '-' + pad(+m[2]) + '-' + pad(+m[1]) + s.slice(m[0].length);
+    if (RX_ISO.test(s)) return s;
+    if (/^[-+]?[\d.\s]*\d(,\d+)?\s*(€|EUR|%|km|Tage?)?$/i.test(s)) {
+      var n = parseFloat(s.replace(/[^\d,+-]/g, '').replace(',', '.'));
+      if (!isNaN(n)) return n;
+    }
+    return s;
+  };
+  /** Sortierart aus den Werten einer Spalte: 'datum' | 'zahl' | 'text' (mindestens 60 % der gefüllten Werte müssen passen). */
+  EG.sortArt = function (werte) {
+    var n = 0, d = 0, z = 0;
+    werte.forEach(function (v) {
+      var w = EG.sortWert(v); if (w === '' || platzhalter(w)) return; n++;   // „ohne Datum“, „keine Angabe“ zählen nicht mit
+      if (typeof w === 'number') z++; else if (RX_ISO.test(w)) d++;
+    });
+    if (!n) return 'text';
+    return d / n >= 0.6 ? 'datum' : z / n >= 0.6 ? 'zahl' : 'text';
+  };
+  /** Texte je Sortierart: [erster Klick, zweiter Klick], dir: -1 = absteigend, 1 = aufsteigend */
+  var SORT_TEXT = {
+    datum: [{ dir: -1, kurz: '▼ neueste', lang: 'neueste zuerst' }, { dir: 1, kurz: '▲ älteste', lang: 'älteste zuerst' }],
+    zahl: [{ dir: -1, kurz: '▼ größte', lang: 'größte zuerst' }, { dir: 1, kurz: '▲ kleinste', lang: 'kleinste zuerst' }],
+    text: [{ dir: 1, kurz: '▲ A–Z', lang: 'A bis Z' }, { dir: -1, kurz: '▼ Z–A', lang: 'Z bis A' }]
+  };
+  EG.sortText = function (art, dir) { var t = SORT_TEXT[art] || SORT_TEXT.text; return t[0].dir === dir ? t[0] : t[1]; };
+  /** Nächster Zustand beim Klick auf eine Spalte: erste Richtung → zweite Richtung → Standard-Reihenfolge (null). */
+  EG.sortWeiter = function (sort, i, art) {
+    var t = SORT_TEXT[art] || SORT_TEXT.text;
+    if (!sort || sort.i !== i) return { i: i, dir: t[0].dir };
+    if (sort.dir === t[0].dir) return { i: i, dir: t[1].dir };
+    return null;
+  };
+  /** Vergleich zweier Sortierwerte (leere Werte immer ans Ende, unabhängig von der Richtung). */
+  /** Text ohne Ziffer (z.B. „ohne Datum“) – steht in Datums- und Zahlenspalten wie ein leerer Wert hinten */
+  function platzhalter(w) { return typeof w === 'string' && !/\d/.test(w); }
+  EG.sortVergleich = function (a, b, dir) {
+    var la = a === '', lb = b === '';
+    if (la || lb) return la === lb ? 0 : la ? 1 : -1;
+    var wa = typeof a === 'number' || RX_ISO.test(a), wb = typeof b === 'number' || RX_ISO.test(b);
+    if (wa !== wb && (platzhalter(wa ? b : a))) return wa ? -1 : 1;
+    var c = (typeof a === 'number' && typeof b === 'number') ? a - b
+      : String(a).localeCompare(String(b), 'de', { numeric: true, sensitivity: 'base' });
+    return c * dir;
+  };
+
+  EG.zeilenKopf = function (zeilenKlasse, spalten, st, neu, daten, basis) {   // basis: Grundklasse der Zeilen (Standard 'ac-zeile', Übersicht: eigenes Raster)
     st.f = st.f || {};
+    basis = basis == null ? 'ac-zeile' : basis;
     var knoepfe = [];
+    var arten = spalten.map(function (sp) {   // Sortierart aus den Daten bestimmen (oder fest über sp.typ)
+      if (sp.aus) return null;
+      return sp.typ || EG.sortArt((daten || []).map(function (x) { try { return sp.s ? sp.s(x) : sp.w(x); } catch (e) { return ''; } }));
+    });
     function zeichen() {
       knoepfe.forEach(function (k) {
-        var an = st.sort && st.sort.i === k.i;
-        k.ind.textContent = an ? (st.sort.dir > 0 ? ' ▲' : ' ▼') : ' ⇅';
+        var an = st.sort && st.sort.i === k.i, txt = an ? EG.sortText(arten[k.i], st.sort.dir) : null;
+        k.ind.textContent = an ? ' ' + txt.kurz : ' ⇅';
         k.b.classList.toggle('an', !!an);
+        k.b.title = an ? spalten[k.i].t + ': ' + txt.lang + ' – Klick ändert die Sortierung' : 'Sortieren nach ' + spalten[k.i].t;
         k.b.setAttribute('aria-sort', an ? (st.sort.dir > 0 ? 'ascending' : 'descending') : 'none');
       });
     }
-    var kopf = h('div', { class: 'ac-zeile ac-kopfzeile ' + zeilenKlasse },
+    var kopf = h('div', { class: basis + ' ac-kopfzeile ' + zeilenKlasse },
       spalten.map(function (sp, i) {
-        if (sp.aus) return h('span', { class: sp.c, text: sp.t });
+        if (sp.aus) return h('span', { class: sp.c, text: sp.t, title: sp.title });
         var ind = h('span', { class: 'ac-pf', 'aria-hidden': 'true' });
         var b = h('button', {
           type: 'button', class: 'ac-th', title: 'Sortieren nach ' + sp.t,
-          onclick: function () {   // auf → ab → Standard-Reihenfolge
-            if (!st.sort || st.sort.i !== i) st.sort = { i: i, dir: 1 };
-            else if (st.sort.dir > 0) st.sort.dir = -1;
-            else st.sort = null;
+          onclick: function () {   // erste Richtung → zweite Richtung → Standard-Reihenfolge
+            st.sort = EG.sortWeiter(st.sort, i, arten[i]);
             zeichen(); neu();
           }
         }, sp.t, ind);
         knoepfe.push({ i: i, b: b, ind: ind });
         return h('span', { class: sp.c }, b);
       }));
-    var filter = h('div', { class: 'ac-zeile ac-filterzeile ' + zeilenKlasse },
+    var filter = h('div', { class: basis + ' ac-filterzeile ' + zeilenKlasse },
       spalten.map(function (sp, i) {
         var zelle = h('div', { class: sp.c });
         if (sp.aus) return zelle;
@@ -146,16 +205,154 @@
     });
     if (st.sort && spalten[st.sort.i]) {
       var sp = spalten[st.sort.i], dir = st.sort.dir;
-      var wert = function (x) { var v = sp.s ? sp.s(x) : sp.w(x); return v == null ? '' : v; };
+      var wert = function (x) { return EG.sortWert(sp.s ? sp.s(x) : sp.w(x)); };
       l = l.map(function (x, n) { return { x: x, n: n, v: wert(x) }; }).sort(function (a, b) {
-        var leerA = a.v === '' , leerB = b.v === '';
-        if (leerA !== leerB) return leerA ? 1 : -1;          // leere Werte immer ans Ende
-        var c = (typeof a.v === 'number' && typeof b.v === 'number') ? a.v - b.v
-          : String(a.v).localeCompare(String(b.v), 'de', { numeric: true, sensitivity: 'base' });
-        return c * dir || a.n - b.n;
+        return EG.sortVergleich(a.v, b.v, dir) || a.n - b.n;   // leere Werte immer ans Ende
       }).map(function (o) { return o.x; });
     }
     return l;
+  };
+
+  /* ---------- <thead> für Tabellen, die aus Daten neu gezeichnet werden (Fahrzeuge, Kunden) ----------
+     Spalten wie bei EG.zeilenKopf ({ t, w, s, wahl, aus }); Filtern und Sortieren mit EG.zeilenFiltern(liste, spalten, st).
+     neu() zeichnet die Tabelle neu – das Filterfeld, in dem getippt wurde, bekommt danach wieder den Fokus. */
+  EG.tabKopf = function (spalten, st, neu, daten) {
+    st.f = st.f || {};
+    var arten = spalten.map(function (sp) {
+      if (sp.aus) return null;
+      return sp.typ || EG.sortArt((daten || []).map(function (x) { try { return sp.s ? sp.s(x) : sp.w(x); } catch (e) { return ''; } }));
+    });
+    var kopf = h('tr', {}, spalten.map(function (sp, i) {
+      if (sp.aus) return h('th', { scope: 'col' }, h('span', { class: 'fz-th', text: sp.t }));
+      var an = st.sort && st.sort.i === i, txt = an ? EG.sortText(arten[i], st.sort.dir) : null;
+      return h('th', { scope: 'col', 'aria-sort': an ? (st.sort.dir > 0 ? 'ascending' : 'descending') : 'none' },
+        h('button', { type: 'button', class: 'fz-th' + (an ? ' an' : ''),
+          title: an ? sp.t + ': ' + txt.lang + ' – Klick ändert die Sortierung' : 'Sortieren nach ' + sp.t,
+          onclick: function () { st.sort = EG.sortWeiter(st.sort, i, arten[i]); st._fokus = null; neu(); } },
+          sp.t, h('span', { class: 'ac-pf', 'aria-hidden': 'true', text: an ? ' ' + txt.kurz : ' ⇅' })));
+    }));
+    var fil = h('tr', { class: 'eg-tk-fil' }, spalten.map(function (sp, i) {
+      var zelle = h('th', {});
+      if (sp.aus) return zelle;
+      var feld;
+      if (sp.wahl) {
+        var werte = {};
+        (daten || []).forEach(function (x) { var v = String(sp.w(x) || '').trim(); if (v) werte[v] = true; });
+        feld = h('select', { 'aria-label': 'Filter ' + sp.t, onchange: function () { st.f[i] = feld.value; st._fokus = i; neu(); } },
+          h('option', { value: '', text: 'Alle' }),
+          Object.keys(werte).sort(function (a, b) { return a.localeCompare(b, 'de', { numeric: true }); }).map(function (v) { return h('option', { value: v, text: v }); }));
+      } else {
+        feld = h('input', { type: 'text', placeholder: arten[i] === 'datum' ? 'z.B. 11.2026' : 'filtern…', 'aria-label': 'Filter ' + sp.t, autocomplete: 'off',
+          oninput: function () { st.f[i] = feld.value; st._fokus = i; neu(); } });
+      }
+      feld.value = st.f[i] || '';
+      if (st._fokus === i) setTimeout(function () {
+        if (!feld.isConnected) return;
+        feld.focus();
+        if (feld.setSelectionRange) { var n = feld.value.length; try { feld.setSelectionRange(n, n); } catch (e) { /* select */ } }
+      }, 0);
+      zelle.appendChild(feld);
+      return zelle;
+    }));
+    return h('thead', { class: 'eg-tk-kopf' }, kopf, fil);
+  };
+
+  /* ---------- Echte Tabellen (<table>): Kopf mit Sortierung und Filterzeile, bleibt beim Scrollen stehen (Version 3.1) ----------
+     EG.tabelleKopf(table, 'schluessel', { aus: [Spaltenindex …], wahlBis: 12 })
+     – liest Überschriften und Zeilen aus der fertigen Tabelle, sortiert/filtert die Zeilen im DOM (Klicks auf Zeilen bleiben erhalten).
+     – Zeilen mit abweichender Zellenzahl (Summen, „keine Einträge“) bleiben am Ende stehen.
+     – Zustand je Schlüssel bleibt beim Neuzeichnen erhalten. Spalten ohne Überschrift (Knöpfe) bekommen keinen Filter. */
+  var TK_ST = {};
+  EG.tabelleKopf = function (tab, schluessel, opt) {
+    opt = opt || {};
+    if (!tab || !tab.tHead || !tab.tBodies.length || tab.getAttribute('data-tk')) return tab;
+    var kopfZeile = tab.tHead.rows[0]; if (!kopfZeile) return tab;
+    var ths = [].slice.call(kopfZeile.cells), nSp = ths.length;
+    var st = TK_ST[schluessel] = TK_ST[schluessel] || { f: {}, sort: null };
+    var rumpf = tab.tBodies[0];
+    var alle = [].slice.call(rumpf.rows), daten = [], rest = [];
+    alle.forEach(function (tr) {   // Summen- und Hinweiszeilen (data-fest, abweichende Zellenzahl, <th> vorn) bleiben fest am Ende
+      var fest = tr.hasAttribute('data-fest') || tr.cells.length !== nSp || (tr.cells[0] && tr.cells[0].tagName === 'TH');
+      (fest ? rest : daten).push(tr);
+    });
+    function zellText(tr, i) {
+      var c = tr.cells[i]; if (!c) return '';
+      var f = c.querySelector('input,select,textarea');
+      return (c.getAttribute('data-sort') || (f && f.value) || c.textContent || '').replace(/\s+/g, ' ').trim();
+    }
+    var spalten = ths.map(function (th, i) {
+      var t = th.textContent.replace(/\s+/g, ' ').trim();
+      var aus = !t || (opt.aus || []).indexOf(i) >= 0;
+      var werte = daten.map(function (tr) { return zellText(tr, i); });
+      var verschieden = {}; werte.forEach(function (v) { if (v) verschieden[v] = true; });
+      var anz = Object.keys(verschieden).length;
+      return { t: t, aus: aus, typ: aus ? null : EG.sortArt(werte), werte: Object.keys(verschieden),
+        wahl: !aus && anz > 1 && anz <= (opt.wahlBis || 8) && anz * 2 <= daten.length };   // Auswahl nur, wenn sich Werte oft wiederholen (Status, Verkäufer)
+    });
+    if (spalten.every(function (sp) { return sp.aus; })) return tab;
+    tab.setAttribute('data-tk', schluessel);
+    tab.classList.add('eg-tk');
+
+    function anwenden() {
+      var sichtbar = daten.filter(function (tr) {
+        var ok = spalten.every(function (sp, i) {
+          var q = String(st.f[i] || '').trim().toLowerCase(); if (!q || sp.aus) return true;
+          var v = zellText(tr, i).toLowerCase();
+          return sp.wahl ? v === q : v.indexOf(q) >= 0;
+        });
+        tr.hidden = !ok;
+        return ok;
+      });
+      var reihe = daten.map(function (tr, n) { return { tr: tr, n: n }; });
+      if (st.sort && spalten[st.sort.i] && !spalten[st.sort.i].aus) {
+        var i = st.sort.i, dir = st.sort.dir;
+        reihe.forEach(function (o) { o.v = EG.sortWert(zellText(o.tr, i)); });
+        reihe.sort(function (a, b) { return EG.sortVergleich(a.v, b.v, dir) || a.n - b.n; });
+      }
+      reihe.forEach(function (o) { rumpf.appendChild(o.tr); });
+      rest.forEach(function (tr) { rumpf.appendChild(tr); });
+      if (leerZeile) { leerZeile.hidden = sichtbar.length > 0 || !daten.length; rumpf.appendChild(leerZeile); }
+      zeichen();
+    }
+    var knoepfe = [];
+    function zeichen() {
+      knoepfe.forEach(function (k) {
+        var an = st.sort && st.sort.i === k.i, txt = an ? EG.sortText(spalten[k.i].typ, st.sort.dir) : null;
+        k.ind.textContent = an ? ' ' + txt.kurz : ' ⇅';
+        k.b.classList.toggle('an', !!an);
+        k.b.title = an ? spalten[k.i].t + ': ' + txt.lang + ' – Klick ändert die Sortierung' : 'Sortieren nach ' + spalten[k.i].t;
+        k.th.setAttribute('aria-sort', an ? (st.sort.dir > 0 ? 'ascending' : 'descending') : 'none');
+      });
+    }
+    ths.forEach(function (th, i) {
+      var sp = spalten[i]; if (sp.aus) return;
+      var ind = h('span', { class: 'ac-pf', 'aria-hidden': 'true' });
+      var b = h('button', { type: 'button', class: 'ac-th eg-tk-th', onclick: function () { st.sort = EG.sortWeiter(st.sort, i, sp.typ); anwenden(); } });
+      while (th.firstChild) b.appendChild(th.firstChild);
+      b.appendChild(ind);
+      th.appendChild(b);
+      knoepfe.push({ i: i, b: b, ind: ind, th: th });
+    });
+    var fil = h('tr', { class: 'eg-tk-fil' }, spalten.map(function (sp, i) {
+      var zelle = h('th', {});
+      if (sp.aus) return zelle;
+      var feld;
+      if (sp.wahl) {
+        feld = h('select', { 'aria-label': 'Filter ' + sp.t, onchange: function () { st.f[i] = feld.value; anwenden(); } },
+          h('option', { value: '', text: 'Alle' }),
+          sp.werte.sort(function (a, b) { return a.localeCompare(b, 'de', { numeric: true }); }).map(function (v) { return h('option', { value: v.toLowerCase(), text: v }); }));
+      } else {
+        feld = h('input', { type: 'text', placeholder: sp.typ === 'datum' ? 'z.B. 11.2026' : 'filtern…', 'aria-label': 'Filter ' + sp.t, autocomplete: 'off',
+          oninput: function () { st.f[i] = feld.value; anwenden(); } });
+      }
+      feld.value = st.f[i] || '';
+      zelle.appendChild(feld);
+      return zelle;
+    }));
+    tab.tHead.appendChild(fil);
+    var leerZeile = daten.length ? h('tr', { class: 'eg-tk-leer', hidden: true }, h('td', { colSpan: nSp, text: 'Keine Zeile passt zum Filter.' })) : null;
+    anwenden();
+    return tab;
   };
   /** Hinweiskasten. art: 'info' | 'warn' | 'fehler' | 'ok' */
   EG.banner = function (text, art) {

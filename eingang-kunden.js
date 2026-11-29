@@ -125,13 +125,23 @@
       if (heu.indexOf(q) >= 0) return true;
       return qz.length >= 4 && (t(k.telefon) + ' ' + t(k.telefon2)).replace(/[^\d ]/g, '').indexOf(qz) >= 0;
     });
-    var s = S.sort || { sp: 'name', dir: 1 };
-    return l.map(function (k, i) { return { k: k, i: i, v: wertFuer(k, s.sp) }; }).sort(function (a, b) {
-      var la = a.v === '' || a.v == null, lb = b.v === '' || b.v == null;
-      if (la !== lb) return la ? 1 : -1;
-      var c = typeof a.v === 'number' && typeof b.v === 'number' ? a.v - b.v : String(a.v).localeCompare(String(b.v), 'de', { numeric: true });
-      return c * s.dir || a.i - b.i;
+    l = l.map(function (k, i) { return { k: k, i: i, v: wertFuer(k, 'name') }; }).sort(function (a, b) {
+      return EG.sortVergleich(a.v, b.v, 1) || a.i - b.i;
     }).map(function (o) { return o.k; });
+    S.sp = S.sp || { f: {}, sort: null };   // Spaltenfilter und Sortierung aus dem Kopf (EG.tabKopf, v1.3)
+    return EG.zeilenFiltern(l, kopfSpalten(), S.sp);
+  }
+  /** Spalten für Kopf, Filter und Sortierung; Filtertext über alle Fahrzeuge des Kunden */
+  function kopfSpalten() {
+    return SPALTEN.map(function (s) {
+      var sp = s[0];
+      return { t: s[1],
+        w: function (k) {
+          if (/^fz(name|nr|fin)$/.test(sp)) return (k.fahrzeuge || []).map(function (f) { return sp === 'fznr' ? t(f.interne_nr) : sp === 'fzfin' ? t(f.fin) : fzName(f); }).join(' ');
+          var z = zelle(k, sp); return z === '–' ? '' : z;
+        },
+        s: function (k) { var v = wertFuer(k, sp); return typeof v === 'number' ? v : EG.sortWert(v); } };
+    });
   }
 
   function zeichnen() {
@@ -158,19 +168,14 @@
     box.innerHTML = '';
     var l = sichtbar();
     box.appendChild(h('p', { class: 'klein muted', text: l.length + ' von ' + S.daten.length + ' Kunden · Zeile antippen für alle Kontaktdaten und Fahrzeuge' }));
-    if (!l.length) { box.appendChild(h('div', { class: 'leer', text: 'Kein Kunde gefunden.' })); return; }
-    var kopf = h('tr', {}, SPALTEN.map(function (s) {
-      var an = S.sort && S.sort.sp === s[0];
-      return h('th', { scope: 'col' }, h('button', { type: 'button', class: 'fz-th', title: 'Sortieren',
-        onclick: function () { S.sort = !an ? { sp: s[0], dir: s[0] === 'kauf' || s[0] === 'fznr' ? -1 : 1 } : S.sort.dir > 0 ? { sp: s[0], dir: -1 } : null; tabelleNeu(); } },
-        s[1], an ? (S.sort.dir > 0 ? ' ▲' : ' ▼') : ''));
-    }));
+    var kopf = EG.tabKopf(kopfSpalten(), S.sp, tabelleNeu, S.daten);   // Kopf mit Filter bleibt auch ohne Treffer stehen
+    if (!l.length) { box.appendChild(h('div', { class: 'fz-scroll' }, h('table', { class: 'fz-tabelle eg-tk' }, kopf, h('tbody', {}, h('tr', { class: 'eg-tk-leer' }, h('td', { colSpan: SPALTEN.length, text: 'Kein Kunde gefunden.' })))))); return; }
     var rumpf = h('tbody', {}, l.slice(0, 500).map(function (k) {
       return h('tr', { tabindex: '0', class: 'fz-zeile', onclick: function () { detail(k.id).catch(EG.fehler); },
         onkeydown: function (e) { if (e.key === 'Enter') detail(k.id).catch(EG.fehler); } },
         SPALTEN.map(function (s) { return /^fz(name|nr|fin)$/.test(s[0]) ? fzZelle(k, s[0]) : h('td', { text: zelle(k, s[0]) }); }));
     }));
-    box.appendChild(h('div', { class: 'fz-scroll' }, h('table', { class: 'fz-tabelle' }, h('thead', {}, kopf), rumpf)));
+    box.appendChild(h('div', { class: 'fz-scroll' }, h('table', { class: 'fz-tabelle eg-tk' }, kopf, rumpf)));
     if (l.length > 500) box.appendChild(h('p', { class: 'klein muted', text: 'Nur die ersten 500 angezeigt – bitte suchen.' }));
     requestAnimationFrame(hoeheAnpassen);
   }

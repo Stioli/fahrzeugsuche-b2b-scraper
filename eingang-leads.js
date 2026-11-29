@@ -105,7 +105,7 @@
     + '.ld-th{display:block;width:100%;background:none;border:0;padding:2px 0;margin:0;font:inherit;color:inherit;text-align:left;cursor:pointer;line-height:1.15;border-radius:6px}'
     + '.ld-th:hover{color:var(--blau-dark)}'
     + '.ld-th[data-sort]{color:var(--blau-dark)}'
-    + '.ld-pf{display:inline-block;margin-left:3px;font-size:11px;color:var(--blau-dark)}'
+    + '.ld-pf{display:inline-block;margin-left:3px;font-size:11px;color:var(--blau-dark);opacity:.5}.ld-th[data-sort] .ld-pf{opacity:1}'
     + '.ld-filterreihe{min-height:0;padding-top:6px;padding-bottom:7px;background:#fff;border-top:1px solid var(--border);cursor:default}'
     + '.ld-filterreihe:hover{background:#fff}'
     + '.ld-filterreihe > div{min-width:0;position:relative}'
@@ -773,10 +773,12 @@
   function feldFilterEl(d) { return EG.feld(d[1], filterEingabe(d, 'ld-f-', false)); }
 
   /* ---------- Kopfzeile (Sortierung) und Filterzeile (je Spalte), einmal in zeichnen() gebaut ---------- */
+  /** Datum: erst neueste, dann älteste zuerst; Text: erst A–Z, dann Z–A; dritter Klick → Standard-Reihenfolge */
+  function istDatumSp(k) { var sp = SPALTEN.filter(function (x) { return x.k === k; })[0]; return !!(sp && sp.typ === 'datum'); }
   function sortWechsel(k) {
-    var f = S.f;
-    if (f.sortK !== k) { f.sortK = k; f.sortR = 'auf'; }
-    else if (f.sortR === 'auf') f.sortR = 'ab';
+    var f = S.f, erst = istDatumSp(k) ? 'ab' : 'auf';
+    if (f.sortK !== k) { f.sortK = k; f.sortR = erst; }
+    else if (f.sortR === erst) f.sortR = erst === 'ab' ? 'auf' : 'ab';
     else { f.sortK = null; f.sortR = 'auf'; }
     S.max = 100; fuelleZeilen();
   }
@@ -784,8 +786,10 @@
     S.kopfKnoepfe.forEach(function (e) {
       var an = S.f.sortK === e.sp.k, ab = an && S.f.sortR === 'ab';
       if (an) e.b.setAttribute('data-sort', ab ? 'ab' : 'auf'); else e.b.removeAttribute('data-sort');
-      e.pf.textContent = an ? (ab ? '▼' : '▲') : '';
-      e.b.setAttribute('aria-label', e.sp.t + (an ? (ab ? ', absteigend sortiert' : ', aufsteigend sortiert') : ', nicht sortiert') + '. Klick ändert die Sortierung.');
+      var txt = an ? EG.sortText(e.sp.typ === 'datum' ? 'datum' : 'text', ab ? -1 : 1) : null;
+      e.pf.textContent = an ? txt.kurz : '⇅';
+      e.b.title = an ? e.sp.t + ': ' + txt.lang + ' – Klick ändert die Sortierung' : 'Sortieren nach ' + e.sp.t;
+      e.b.setAttribute('aria-label', e.sp.t + (an ? ', sortiert: ' + txt.lang : ', nicht sortiert') + '. Klick ändert die Sortierung.');
     });
   }
   function dtZu() {

@@ -604,6 +604,7 @@
       '.iz-tabelle th.sort::after{content:" ⇅";opacity:.35;font-size:10px}',
       '.iz-tabelle th.asc::after{content:" ▲";opacity:1;color:var(--iz-blau-d)}',
       '.iz-tabelle th.desc::after{content:" ▼";opacity:1;color:var(--iz-blau-d)}',
+      '.iz-tabelle th[data-sorttext]::after{content:" " attr(data-sorttext)}',
       '.iz-tabelle tr.fil th{background:#fff;padding:6px 8px 7px;border-top:1px solid var(--border)}',
       '.iz-tabelle tr.fil input,.iz-tabelle tr.fil select{min-height:32px;height:32px;padding:2px 8px;font-size:13px;border-radius:8px}',
       '.iz-tabelle td{padding:6px 10px;height:48px;border-top:1px solid var(--border);font-size:14px;vertical-align:middle}',
@@ -881,6 +882,7 @@
     ['fz_fahrgestellnr', 'Fgst.-Nr.', 'FIN'], ['interne_nr', 'Int.-Nr.', 'filtern…'], ['erstellt_am', 'Datum', 'z.B. 17.11'],
     ['status', 'Status', ''], ['ankaufspreis', 'Kaufpreis', '€']
   ];
+  var SORT_ART = { erstellt_am: 'datum', ankaufspreis: 'zahl' };   // übrige Spalten: Text (A–Z)
   var STATUS_FILTER = [['', 'Alle'], ['neu', 'Neu'], ['bewertet', 'Bewertet'], ['vertrag_erstellt', 'Angekauft'],
     ['uebernommen', 'Übernommen'], ['abweichung_offen', 'Abweichung offen'], ['abgeschlossen', 'Abgeschlossen'], ['abgelehnt', 'Abgelehnt']];
   // Statusfilter als Knöpfe (Oli, 25.11.2026): Alle · Neu · Bewertet · Vertrag · Übernommen · Abweichung (rot)
@@ -935,7 +937,9 @@
     r.querySelectorAll('th[data-sort]').forEach(function (th) {
       th.addEventListener('click', function () {
         var f = th.getAttribute('data-sort');
-        if (S.sortField === f) S.sortDir = S.sortDir === 'asc' ? 'desc' : 'asc'; else { S.sortField = f; S.sortDir = 'asc'; }
+        // Datum/Kaufpreis: erst neueste bzw. größte, Text: erst A–Z; zweiter Klick dreht um (v5.3)
+        var erst = SORT_ART[f] ? 'desc' : 'asc';
+        if (S.sortField === f) S.sortDir = S.sortDir === 'asc' ? 'desc' : 'asc'; else { S.sortField = f; S.sortDir = erst; }
         zeichneTabelle();
       });
     });
@@ -972,11 +976,17 @@
     SPALTEN.forEach(function (s) {
       var th = r.querySelector('#iz-th-' + s[0]); if (!th) return;
       th.classList.remove('asc', 'desc');
-      if (S.sortField === s[0]) th.classList.add(S.sortDir);
+      th.removeAttribute('data-sorttext'); th.title = 'Sortieren nach ' + s[1];
+      if (S.sortField === s[0]) {
+        th.classList.add(S.sortDir);
+        var txt = EGx().sortText ? EGx().sortText(SORT_ART[s[0]] || 'text', S.sortDir === 'asc' ? 1 : -1) : null;
+        if (txt) { th.setAttribute('data-sorttext', txt.kurz); th.title = s[1] + ': ' + txt.lang + ' – Klick ändert die Sortierung'; }
+      }
     });
     var tab = r.querySelector('#iz-tab'), leer = r.querySelector('#iz-leer');
-    if (!daten.length) { tab.style.display = 'none'; leer.style.display = 'block'; return; }
-    leer.style.display = 'none'; tab.style.display = 'table';
+    tab.style.display = 'table';   // Kopf mit Filter bleibt auch ohne Treffer stehen, sonst kommt man aus dem Filter nicht mehr heraus
+    if (!daten.length) { r.querySelector('#iz-body').innerHTML = ''; leer.style.display = 'block'; return; }
+    leer.style.display = 'none';
     r.querySelector('#iz-body').innerHTML = daten.map(function (a) {
       return '<tr class="iz-zeile-klick" tabindex="0" data-open="' + esc(a.id) + '">' +
         '<td data-l="Kunde">' + esc(kundenName(a) || '–') + '</td>' +

@@ -205,3 +205,29 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid r
 .lz-knoepfe .btn { min-height: 44px; }
 .tab-knopf.hat-rot { color: var(--rot-text, #C1121A); border-color: var(--rot-text, #C1121A); font-weight: 700; }   /* Rot als Schrift nur #C1121A (CI) */
 .tab-knopf.hat-rot[aria-selected="true"] { background: var(--rot-text, #C1121A); color: #fff; }
+
+/* ---------- Kopf mit Sortierung und Filter für echte Tabellen (EG.tabelleKopf / EG.tabKopf, Stand 29.11.2026 v3.1) ----------
+   Kopf bleibt beim Scrollen unter der Reiterleiste stehen; in Fahrzeuge/Kunden oben im eigenen Rollbereich. */
+table.eg-tk thead{position:sticky;top:var(--tabs-h,52px);z-index:15;box-shadow:0 3px 8px rgba(26,35,51,.06)}
+.fz-scroll table.eg-tk thead{top:0}
+table.eg-tk th{position:static}
+table.eg-tk thead tr:first-child th{background:#F4F7FB}
+table.eg-tk .ac-th{display:inline;width:auto;white-space:nowrap}
+table.eg-tk th.z .ac-th{text-align:right}
+.eg-tk-fil th{background:#fff;padding:5px 6px 6px;border-bottom:1px solid var(--border);font-weight:400;text-align:left}
+.eg-tk-fil input,.eg-tk-fil select{width:100%;min-width:64px;min-height:30px;height:30px;padding:2px 8px;font-size:13px;border-radius:8px}
+.fz-th .ac-pf{font-weight:600}
+.fz-th.an .ac-pf{opacity:1}
+.eg-tk-leer td{text-align:center;color:var(--sub);padding:14px 10px}
+/* Rollbereiche nur auf dem Handy: am PC würde overflow den festen Kopf ausschalten */
+@media(min-width:900px){ #tab-buchhaltung .bh-scroll{overflow:visible} }
+/* Übersicht: am PC auf Seitenbreite (Spalte Fahrzeug wird schmaler), Kopf bleibt unter der Reiterleiste stehen.
+   Schmale Fenster: eigener Rollbereich wie bei Fahrzeuge, Kopf bleibt oben darin stehen. */
+@media(min-width:1040px){ #tab-uebersicht .vku-wrap{overflow:visible} #tab-uebersicht .vku-tab{width:100%;min-width:0} }
+@media(max-width:1039px){ #tab-uebersicht .vku-wrap{overflow:auto;max-height:calc(100vh - var(--tabs-h,52px) - 24px)} #tab-uebersicht .vku-wrap .ac-kopfbox{top:0} }
+/* Übersicht: Kopf auch auf dem Handy zeigen (die Zeilen bleiben dort ein Raster) */
+.vku-tab .ac-kopfbox{display:block !important}
+.vku-tab .vku-zeile.ac-kopfzeile,.vku-tab .vku-zeile.ac-filterzeile{display:grid !important}
+.vku-tab .ac-kopfzeile{padding:8px 6px;min-height:0}
+.vku-tab .ac-filterzeile{padding:6px;border-top:1px solid var(--border)}
+.vku-tab .ac-kopfzeile .ac-th{text-align:left}

@@ -193,9 +193,9 @@
       return h('tr', {}, h('td', { text: k }), zelle(je[k].d, je[k].da), zelle(je[k].l, je[k].la));
     });
     zeilen.push(h('tr', {}, h('th', { text: 'Summe' }), zelle(summeD, alleD, true), zelle(summeL, alleL, true)));
-    return h('table', { class: 'vkb-tab' },
+    return EG.tabelleKopf(h('table', { class: 'vkb-tab' },
       h('thead', {}, h('tr', {}, h('th', { text: 'Verkäufer' }), h('th', { class: 'z', text: 'Diesen Monat (5 Sterne)' }), h('th', { class: 'z', text: 'Letzten Monat (5 Sterne)' }))),
-      h('tbody', {}, zeilen));
+      h('tbody', {}, zeilen)), 'vkb-summe');   // Kopf mit Sortierung und Filter (Summe bleibt unten)
   }
 
   function zeichne() {

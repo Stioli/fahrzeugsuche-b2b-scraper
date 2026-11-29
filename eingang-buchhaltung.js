@@ -296,9 +296,10 @@
   function tabelle(koepfe, zeilen, zeileFn, summeZeile) {
     var tb = h('tbody');
     zeilen.forEach(function (x) { tb.appendChild(zeileFn(x)); });
-    if (summeZeile) tb.appendChild(summeZeile);
-    return h('div', { class: 'bh-scroll' }, h('table', { class: 'bh-tab' },
-      h('thead', {}, h('tr', {}, koepfe.map(function (t) { return h('th', { text: t }); }))), tb));
+    if (summeZeile) { summeZeile.setAttribute('data-fest', ''); tb.appendChild(summeZeile); }   // Summe bleibt unten (zählt alle Zeilen, nicht nur gefilterte)
+    var tab = h('table', { class: 'bh-tab' }, h('thead', {}, h('tr', {}, koepfe.map(function (t) { return h('th', { text: t }); }))), tb);
+    EG.tabelleKopf(tab, 'bh:' + koepfe.join('|'));   // Kopf mit Sortierung und Filter, bleibt beim Scrollen stehen
+    return h('div', { class: 'bh-scroll' }, tab);
   }
   function teilKopf(id, titel, l, hinweis) {
     var s = h('section', { class: 'karte bh-teil', id: id },

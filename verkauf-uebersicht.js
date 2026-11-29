@@ -196,6 +196,32 @@
     return x < y ? -1 : x > y ? 1 : 0;
   }
 
+  /** Spalten für Kopf, Filter und Sortierung – gleiche Reihenfolge wie zeileAkte()/zeileWerkstatt() */
+  function spZustand(r) { S.sp = S.sp || {}; return (S.sp[r] = S.sp[r] || { f: {}, sort: null }); }
+  function spaltenFuer(r) {
+    var ueb = function (a) { return a.uebergabe_termin ? EG.fmtDatum(a.uebergabe_termin) : ''; };
+    if (r === 'werkstatt') return [
+      { t: 'Nr.', w: function (z) { return z.w.interne_nr || ''; }, ph: 'Nr.' },
+      { t: 'Fahrzeug', w: function (z) { return [z.w.hersteller, z.w.modell, z.w.farbe].filter(Boolean).join(' '); }, ph: 'Marke/Modell' },
+      { t: 'Übergabe', w: function (z) { return ueb(z.w); }, s: function (z) { return z.w.uebergabe_termin || ''; }, typ: 'datum', ph: 'z.B. 12.2026' },
+      { t: 'Aufbereitung/Werkstatt', aus: true },
+      { t: 'Transport Anlieferung', aus: true }
+    ];
+    var l = [
+      { t: 'Nr.', w: function (d) { return d.akte.interne_nr || ''; }, ph: 'Nr.' },
+      { t: 'Fahrzeug, Kunde', w: function (d) { var a = d.akte; return [akteTitel(a), a.kunde_name, a.fin].filter(Boolean).join(' '); }, s: function (d) { return akteTitel(d.akte); }, ph: 'Modell/Kunde/FIN' },
+      { t: 'Übergabe', w: function (d) { return ueb(d.akte); }, s: function (d) { return d.akte.uebergabe_termin || ''; }, typ: 'datum', ph: '12.2026' },
+      { t: 'Verk.', w: function (d) { return d.akte.verkaeufer || ''; }, wahl: true }
+    ];
+    PHASEN.forEach(function (p) { l.push({ t: String(p.nr), title: p.nr + ' ' + p.name, aus: true }); });
+    l.push({ t: '', aus: true });
+    if (r === 'verkauf') {
+      l.push({ t: 'Zahlung', w: function (d) { var z = d.kx && d.kx.zahlung; return z ? ZAHL_TEXT[z] : 'keine Angabe'; }, wahl: true });
+      l.push({ t: BEREICH_KURZ.a2_anlieferung, title: PH_BY.a2_anlieferung.name, aus: true });
+    } else BEREICHE.forEach(function (b) { l.push({ t: BEREICH_KURZ[b], title: PH_BY[b].name, aus: true }); });
+    return l;
+  }
+
   function zeichne() {
     S.root.innerHTML = '';
     var r = rolle();
@@ -227,17 +253,10 @@
         r === 'verkauf' ? null : h('span', { text: 'Zahl. Kd = Zahlungen Kunde' }), r === 'verkauf' ? null : h('span', { text: 'Zahl. Lf = Zahlungen Lieferant' }), h('span', { text: 'Transp. = Transport Anlieferung' })));
     }
     S.listBox = h('div', { role: 'list' });
-    var kopf;
-    if (r === 'werkstatt') {
-      kopf = h('div', { class: 'vku-zeile vku-wk vku-kopf' }, h('span', { text: 'Nr.' }), h('span', { text: 'Fahrzeug' }), h('span', { text: 'Übergabe' }), h('span', { text: 'Aufbereitung/Werkstatt' }), h('span', { text: 'Transport Anlieferung' }));
-    } else {
-      var spalten = [h('span', { text: 'Nr.' }), h('span', { text: 'Fahrzeug, Kunde' }), h('span', { text: 'Übergabe' }), h('span', { text: 'Verk.' })];
-      PHASEN.forEach(function (p) { spalten.push(h('span', { text: String(p.nr), title: p.nr + ' ' + p.name })); });
-      spalten.push(h('span', { 'aria-hidden': 'true' }));
-      if (r === 'verkauf') { spalten.push(h('span', { text: 'Zahlung', title: 'Zahlungsstand' })); spalten.push(h('span', { text: BEREICH_KURZ.a2_anlieferung })); }
-      else BEREICHE.forEach(function (b) { spalten.push(h('span', { text: BEREICH_KURZ[b], title: PH_BY[b].name })); });
-      kopf = h('div', { class: 'vku-zeile vku-kopf' + (r === 'verkauf' ? ' vku-vk' : '') }, spalten);
-    }
+    // Kopf mit Sortierung und Filter (EG.zeilenKopf, v5.0); Ampel-Spalten ohne Filter. Zustand je Rolle, weil die Spalten je Rolle anders sind.
+    var sp = spaltenFuer(r), st = spZustand(r);
+    var kopf = EG.zeilenKopf(r === 'werkstatt' ? 'vku-zeile vku-wk vku-kopf' : 'vku-zeile vku-kopf' + (r === 'verkauf' ? ' vku-vk' : ''),
+      sp, st, fuelle, r === 'werkstatt' ? S.werkstatt : S.daten, '');
     S.root.appendChild(h('div', { class: 'vku-wrap' }, h('div', { class: 'vku-tab' }, kopf, S.listBox)));
     fuelle();
     bewertungenEinhaengen();
@@ -265,12 +284,14 @@
         return passtSuche(wkText(z.w)) && (S.filter === 'alle' || z.p07.ampel !== 'gruen' || z.a2.ampel !== 'gruen');
       });
       lw.sort(function (a, b) { return sortTermin(a.w.uebergabe_termin, b.w.uebergabe_termin); });
+      lw = EG.zeilenFiltern(lw, spaltenFuer(r), spZustand(r));
       if (!lw.length) { box.appendChild(h('div', { class: 'leer', text: S.werkstatt.length ? 'Keine Fahrzeuge in dieser Ansicht.' : 'Keine laufende Verkaufsakte.' })); return; }
       lw.forEach(function (z) { zeileWerkstatt(box, z); });
       return;
     }
     var l = S.daten.filter(function (d) { return passtSuche(datText(d)) && (S.filter === 'alle' || hatRotGelb(d)); });
     l.sort(function (a, b) { return sortTermin(a.akte.uebergabe_termin, b.akte.uebergabe_termin); });
+    l = EG.zeilenFiltern(l, spaltenFuer(r), spZustand(r));
     if (!l.length) { box.appendChild(h('div', { class: 'leer', text: S.daten.length ? 'Keine Akten in dieser Ansicht.' : (r === 'verkauf' ? 'Du hast keine laufende Verkaufsakte.' : 'Keine laufende Verkaufsakte.') })); return; }
     l.forEach(function (d) { zeileAkte(box, d); });
   }
