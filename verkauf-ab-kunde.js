@@ -1,4 +1,6 @@
-/* Stieber-App – „Auftragsbestätigung an den Kunden“ in der Verkaufsakte (window.VK_AB), Version 1.1, Stand 26.11.2026
+/* Stieber-App – „Auftragsbestätigung an den Kunden“ in der Verkaufsakte (window.VK_AB), Version 1.2, Stand 30.11.2026
+   v1.2 (30.11.2026, Oli „Ja, umsetzen“): Ist die AB-Mail gesperrt, steht über den Knöpfen ein Kasten „Darum ist die AB-Mail gesperrt – so wird
+   es grün“ mit jedem roten Punkt und seinem Behebungsweg (Feld „hinweis“ aus ab_holen_pruefen v4) und wer übersteuern darf. Rückweg: _sicherung/verkauf-ab-kunde_v1.1_2026-11-30.js.
    v1.1 (26.11.2026, Oli „Ja, umbauen“): OHNE PDF und OHNE Autrado-Sitzung. Rechtlich verlangen die Verkaufsbedingungen für die Annahme keine Form –
    die Mail selbst ist die Auftragsbestätigung („Hiermit nehmen wir Ihre Bestellung … verbindlich an“). Prüfung über die Autrado-REST-Schnittstelle.
    Plan: 08b Fahrzeug-Verkauft/Lieferanten-AB-Eingang/2026-11-26_Plan-AB-an-Kunde-in-der-App_v2.md
@@ -230,6 +232,9 @@
     '#ab-kunde table.ab-ampel{border-collapse:collapse;width:100%;font-size:14px;margin:6px 0}',
     '#ab-kunde table.ab-ampel td,#ab-kunde table.ab-ampel th{padding:6px 8px;border-top:1px solid var(--border,#d5dbe5);text-align:left;vertical-align:top}',
     '#ab-kunde .ab-scroll{overflow-x:auto}',
+    '#ab-kunde .ab-sperre{border:1px solid #F3B4AE;background:#FFF6F5;border-radius:12px;padding:10px 14px;margin:10px 0}',
+    '#ab-kunde .ab-sperre h4{margin:0 0 6px;font-size:15px;color:#B42318}#ab-kunde .ab-sperre ol{margin:0 0 6px 18px;padding:0}',
+    '#ab-kunde .ab-sperre li{margin:4px 0;line-height:1.4}#ab-kunde .ab-sperre .ab-wie{display:block;color:#3b4a5c}',
     '.ab-schritt{display:flex;gap:8px;align-items:flex-start;margin:4px 0}.ab-schritt.aus span{opacity:.5;text-decoration:line-through}'
   ].join('\n');
   function stil() { if (root.document.getElementById('ab-stil')) return; var s = root.document.createElement('style'); s.id = 'ab-stil'; s.textContent = CSS; root.document.head.appendChild(s); }
@@ -278,6 +283,33 @@
       box.appendChild(h('div', { class: 'ab-scroll' }, t));
       box.appendChild(h('p', { class: 'du-hinweis', text: 'Geprüft wird der Autrado-Job gegen die Akte. Ausstattung und Sondervereinbarungen der unterschriebenen Bestellung prüft die App nicht – dafür die Bestellung ansehen. 🟡 = Hinweis, sperrt die Mail nicht.' }));
     }
+    return box;
+  }
+
+  /** Kasten über den Knöpfen: warum die AB-Mail gesperrt ist und wie jeder Punkt grün wird (v1.2). */
+  function sperrKasten(p) {
+    var EG = EGx(), h = EG.h;
+    var admin = EG.rolle === 'admin';
+    var box = h('div', { class: 'ab-sperre', id: 'ab-sperre' }, h('h4', { text: 'Darum ist die AB-Mail gesperrt – so wird es grün' }));
+    if (!p) {
+      box.appendChild(h('p', { text: 'Es gibt noch keine Prüfung. Bitte „Jetzt prüfen“ drücken – die App vergleicht dann den Autrado-Job mit der Akte.' }));
+    } else if (p.ergebnis === 'fehler') {
+      box.appendChild(h('p', {}, h('b', { text: 'Die Prüfung ging nicht: ' }), h('span', { text: p.hinweis || 'unbekannter Fehler' })));
+      box.appendChild(h('p', { text: 'Danach erneut „Jetzt prüfen“. Bleibt der Fehler, Oli Bescheid geben.' }));
+    } else {
+      var rote = (p.felder || []).filter(function (x) { return x.ok === false; });
+      var ol = h('ol', {});
+      rote.forEach(function (x) {
+        var was = x.feld + ': erwartet „' + (x.soll || '–') + '“, gefunden „' + (x.ist || '–') + '“.';
+        var wie = x.hinweis || 'Im Autrado-Job oder in der Akte („Daten ändern“) korrigieren, dann „Jetzt prüfen“.';
+        ol.appendChild(h('li', {}, h('b', { text: was }), h('span', { class: 'ab-wie', text: 'So beheben: ' + wie })));
+      });
+      box.appendChild(ol);
+      box.appendChild(h('p', { text: 'Nach jeder Korrektur „Jetzt prüfen“ drücken. 🟡-Punkte in der Tabelle sperren nicht.' }));
+    }
+    box.appendChild(h('p', { class: 'du-hinweis', text: admin
+      ? 'Du bist admin: „AB-Mail trotzdem erstellen“ geht auch jetzt – vorher die roten Punkte gegen die unterschriebene Bestellung prüfen.'
+      : 'Lässt sich ein Punkt nicht beheben (z. B. weil die Bestellung abweicht), Oli Bescheid geben – nur er kann die AB-Mail trotzdem erstellen.' }));
     return box;
   }
 
@@ -421,8 +453,8 @@
         }
         kn.appendChild(mailKn);
         kn.appendChild(h('button', { type: 'button', class: 'btn btn-ghost btn-klein', id: 'ab-gesendet', text: 'AB an Kunden gesendet', onclick: function () { gesendet(akte, bauen).catch(EG.fehler); } }));
+        if ((!p || rot) && !gesendetText) k.appendChild(sperrKasten(p));
         k.appendChild(kn);
-        if (!p || rot) k.appendChild(h('p', { class: 'du-hinweis', text: '„AB-Mail erstellen“ geht erst bei grüner Prüfung. Bei einer Abweichung den Job in Autrado oder die Akte korrigieren und „Jetzt prüfen“ drücken.' }));
       }
       box.appendChild(k);
     }
