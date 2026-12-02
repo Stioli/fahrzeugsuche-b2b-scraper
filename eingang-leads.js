@@ -1,4 +1,7 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.3, Stand 02.12.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.4, Stand 02.12.2026
+   2.4: Paket K „Antwort mit Claude“: im Nachfass-Dialog ein Feld „Stichworte (freiwillig)“ und der Knopf „Antwort mit Claude entwerfen“
+   (Edge Function lead_antwort_ki, nur sichtbar, wenn deren Status „nutzbar“ meldet). Der Entwurf landet in denselben Textfeldern wie die Vorlage,
+   bleibt änderbar; darunter „Bitte prüfen“ und „Rückfragen an dich“. Gesendet wird nie automatisch (wie bisher Mail-Programm/WhatsApp + „Gesendet – eintragen“).
    2.3: Paket A „Anfragen“: Nachfassen bis Kauf oder Absage. Neues Ergebnis „Geschrieben, warte auf Antwort“ (mit Kanal Mail/WhatsApp),
    „Wie weiter“ ist Pflicht, Vorschlag für den nächsten Kontakt vom Server (Tag 3, 7, 14, 30, 60, 90), Knopf „Ruhend“, Schnellfilter „Ruhend“,
    Abschließen ohne „keine Rückmeldung“/„kauft später“, Nachfass-Dialog ohne Sperre (Kanäle nur wenn möglich, „Gesendet – eintragen“),
@@ -13,6 +16,7 @@
    Die Gesamtliste kommt von der Edge Function leads_liste (nur lesend), alles andere von leads_api
    (Rollenprüfung verkauf/admin in beiden) mit denselben Aktionen und Nutzdaten wie im Dashboard:
      me · faellig · lead · kontakt · neu · entwurf · push_abo · push_test · vapid_init
+   und lead_antwort_ki (Paket K: Status und Antwortentwurf von Claude; Name, Mail und Telefon des Kunden gehen nie an Claude).
    Baut auf window.EG aus eingang-core.js auf (EG.h, EG.dialog, EG.onTab …).
    Diese Datei enthält KEINE Schlüssel, Listen-IDs oder Kundendaten. Es wird nie automatisch gesendet:
    WhatsApp und Mail öffnen sich nur als Entwurf bzw. als leerer Chat (wa.me / mailto).
@@ -262,7 +266,22 @@
   function wochentag(ymd) { return new Date(ymd + 'T12:00:00Z').toLocaleDateString('de-DE', { weekday: 'long', timeZone: 'UTC' }); }
 
   var KONFLIKT_TEXT = 'Diese Anfrage wurde inzwischen von jemand anderem geändert. Die Liste wird neu geladen – bitte Eintrag prüfen und erneut speichern.';
-  /** Fehlerantwort einer Edge Function → Error mit .status und .konflikt (HTTP 409 bzw. {fehler:"konflikt", text:"…"}). */
+  /** Paket K (S7): deutsche Meldung mit Ursache und nächstem Schritt für Antworten OHNE {fehler} – Gateway, Plattform, Netz. */
+  function gatewayText(status, j, keineVerbindung) {
+    var m = j && (j.message || j.msg || j.error_description || j.error || j.code);
+    m = typeof m === 'string' ? m : '';
+    if (keineVerbindung) return 'Keine Verbindung zum Server: Internetverbindung prüfen und noch einmal versuchen.';
+    if (status === 401 || /jwt|token|expired|session|unauthori/i.test(m)) return 'Anmeldung abgelaufen: Seite neu laden und erneut anmelden.';
+    if (status === 403) return 'Keine Berechtigung für diese Aktion: Seite neu laden; wenn es bleibt, Oli Bescheid geben.';
+    if (status === 404) return 'Die Funktion wurde auf dem Server nicht gefunden (noch nicht eingespielt?): Oli Bescheid geben.';
+    if (status === 429) return 'Zu viele Anfragen in kurzer Zeit: kurz warten und noch einmal versuchen.';
+    if (status === 504 || status === 408 || /timeout|timed out|time out/i.test(m)) return 'Der Server hat zu lange gebraucht (Zeitüberschreitung): noch einmal versuchen oder von Hand schreiben.';
+    if (status === 546 || /worker_limit|resource|memory|cpu/i.test(m)) return 'Der Server war überlastet (Rechenzeit-Grenze): in einer Minute noch einmal versuchen.';
+    if (status && status >= 500) return 'Serverfehler (' + status + '): in einer Minute noch einmal versuchen; wenn es bleibt, Oli Bescheid geben.';
+    return 'Unerwartete Antwort vom Server' + (status ? ' (' + status + ')' : '') + ': Seite neu laden und noch einmal versuchen.';
+  }
+  /** Fehlerantwort einer Edge Function → Error mit .status und .konflikt (HTTP 409 bzw. {fehler:"konflikt", text:"…"}).
+   *  Ohne {fehler} (Gateway: abgelaufene Anmeldung, Zeitüberschreitung, {"message":…}, kein JSON, keine Verbindung) kommt eine deutsche Meldung aus gatewayText. */
   async function fehlerLesen(error) {
     var msg = (error && error.message) || 'Fehler', status = null, konflikt = false;
     var ctx = error && error.context;
@@ -271,8 +290,16 @@
       try {
         var j = await ctx.json();
         if (j && (j.fehler === 'konflikt' || status === 409)) { konflikt = true; msg = j.text || KONFLIKT_TEXT; }
-        else if (j && j.fehler) msg = j.fehler;
-      } catch (e) { if (status === 409) { konflikt = true; msg = KONFLIKT_TEXT; } }
+        else if (j && typeof j.fehler === 'string' && j.fehler) msg = j.fehler;
+        else msg = gatewayText(status, j, false);
+      } catch (e) {
+        if (status === 409) { konflikt = true; msg = KONFLIKT_TEXT; }
+        else msg = gatewayText(status, null, false);
+      }
+    } else if (error && (error.name === 'FunctionsFetchError' || error.name === 'TypeError')) {
+      msg = gatewayText(null, null, true);
+    } else if (error && error.name === 'FunctionsRelayError') {
+      msg = gatewayText(null, { message: error.message }, false);
     }
     var err = new Error(msg); err.status = status; err.konflikt = konflikt; return err;
   }
@@ -282,6 +309,25 @@
     var r = await EG.sb.functions.invoke('leads_api', { body: Object.assign({ aktion: aktion }, body || {}) });
     if (r.error) throw await fehlerLesen(r.error);
     return r.data || {};
+  }
+  /** Paket K: Edge Function lead_antwort_ki. { aktion: 'status' } oder { id, stichworte?, kanal? }. Im Demo-Modus ohne Netz. */
+  async function kiApi(body) {
+    if (EG.demo) return demoKi(body || {});
+    var r = await EG.sb.functions.invoke('lead_antwort_ki', { body: body || {} });
+    if (r.error) { var e = await fehlerLesen(r.error); e.message = kiMeldung(e.status, e.message); throw e; }
+    return r.data || {};
+  }
+  /** Paket K (B10): die knappen 401/403-Meldungen der Function („nicht angemeldet“, „keine Berechtigung“) mit nächstem Schritt. */
+  function kiMeldung(status, text) {
+    var t = String(text || '');
+    if (status === 401 && /^nicht angemeldet$/i.test(t)) return 'Nicht (mehr) angemeldet: bitte die Seite neu laden und neu anmelden.';
+    if (status === 403 && /^keine Berechtigung$/i.test(t)) return 'Claude-Antworten sind für deine Rolle nicht freigeschaltet. Wenn das falsch ist, Oli fragen.';
+    return t || 'Claude konnte keinen Entwurf schreiben. Bitte noch einmal versuchen oder von Hand schreiben.';
+  }
+  /** Paket K (B10): Grund, warum der Knopf fehlt – nur, wenn Claude-Antworten überhaupt eingeschaltet sind (Schalter probe/an). */
+  function kiGrundText(st) {
+    if (!st || st.nutzbar || st.schalter === 'aus' || !st.grund) return '';
+    return 'Antwort mit Claude gerade nicht möglich: ' + st.grund;
   }
 
   /* ====================================================================
@@ -1688,6 +1734,8 @@
     (r.hinweise || []).forEach(function (t) { if (!(offline && /nicht mehr online/i.test(String(t)))) teile.push(EG.banner(t, 'warn')); });
     if (offline) teile.push(EG.banner('Das Fahrzeug ist nicht mehr online. Bitte vor dem Schreiben prüfen, ob es verkauft ist.', 'warn'));
     teile.push(h('p', { class: 'feld-hinweis', style: 'margin-bottom:10px', text: 'Es wird nichts automatisch gesendet. Du prüfst den Text und sendest selbst. Danach „Gesendet – eintragen“ tippen.' }));
+    var kiBox = h('div', { id: 'ld-ki' });   // Paket K: Feld „Stichworte“ und Knopf „Antwort mit Claude entwerfen“ (nur wenn nutzbar)
+    teile.push(kiBox);
     if (nr) {
       wa = h('textarea', { id: 'ld-e-wa', style: 'min-height:160px', value: r.whatsapp.text });
       waLink = h('a', { class: 'btn btn-primary btn-block', target: '_blank', rel: 'noopener', text: 'In WhatsApp öffnen' });
@@ -1705,6 +1753,88 @@
     [wa, betr, mail].forEach(function (el) { if (el) el.addEventListener('input', links); });
     links();
     box.replaceChildren.apply(box, teile);
+    kiAnbinden(kiBox, z, { wa: wa, betr: betr, mail: mail, links: links }, !!nr, !!an);
+  }
+
+  /* ====================================================================
+     Paket K: Antwort mit Claude entwerfen. Der Knopf erscheint nur, wenn lead_antwort_ki (Aktion „status“) „nutzbar“ meldet
+     (Schalter an bzw. probe für Oli, Schlüssel hinterlegt, Monatsgrenze nicht erreicht). Fehlt die Function oder antwortet sie nicht: kein Knopf, nichts geht kaputt.
+     Das Ergebnis ersetzt nur die Textfelder; gesendet wird nichts. Hat der Verkäufer den Text schon geändert, fragt der Knopf einmal nach.
+     ==================================================================== */
+  var KI_STATUS_MS = 5 * 60 * 1000;
+  var KI_STICH_MAX = 1000;
+  function kiStatusHolen() {
+    var jetzt = Date.now();
+    if (S.kiStatus && jetzt - S.kiStatus.t < (S.kiStatus.v ? KI_STATUS_MS : 60 * 1000)) return Promise.resolve(S.kiStatus.v);
+    return kiApi({ aktion: 'status' }).then(function (v) { S.kiStatus = { t: Date.now(), v: v }; return v; },
+      function () { S.kiStatus = { t: Date.now(), v: null }; return null; });
+  }
+  function kiAnbinden(kiBox, z, f, hatWa, hatMail) {
+    if (!hatWa && !hatMail) return;   // ohne Textfeld gäbe es nichts zu füllen
+    kiStatusHolen().then(function (st) {
+      if (!st || !document.body.contains(kiBox)) return;
+      if (!st.nutzbar) {   // B10: Grund zeigen statt den Knopf kommentarlos wegzulassen (nicht bei Schalter „aus“)
+        var g = kiGrundText(st);
+        if (g) kiBox.replaceChildren(h('div', { role: 'status', 'aria-live': 'polite' }, EG.banner(g, 'info')));
+        return;
+      }
+      var kanal = hatWa && hatMail ? 'beide' : (hatWa ? 'whatsapp' : 'mail');
+      var stich = h('textarea', { id: 'ld-e-stich', maxLength: KI_STICH_MAX, style: 'min-height:64px', placeholder: 'z. B. AHK nachrüsten 890 €, Probefahrt Samstag möglich' });
+      var zaehl = h('span', { class: 'feld-hinweis', text: '0 / ' + KI_STICH_MAX });
+      stich.addEventListener('input', function () { zaehl.textContent = stich.value.length + ' / ' + KI_STICH_MAX; });
+      var ergebnis = h('div', { 'aria-live': 'polite' });   // B10: Ergebnis und Fehler werden vorgelesen
+      var laufText = h('p', { class: 'feld-hinweis', role: 'status', 'aria-live': 'polite' });
+      var knopfText = 'Antwort mit Claude entwerfen';
+      var knopf = h('button', { type: 'button', class: 'btn btn-ghost btn-block', style: 'margin-top:8px', text: knopfText });
+      var felder = [f.wa, f.betr, f.mail].filter(Boolean);
+      felder.forEach(function (el) { el.dataset.orig = el.value; });
+      var laeuft = false, scharf = null;
+      function geaendert() { return felder.some(function (el) { return el.value !== el.dataset.orig; }); }
+      function ruecksetzen() { scharf = null; knopf.textContent = knopfText; }
+      async function los() {
+        if (laeuft) return;
+        if (geaendert() && !scharf) {   // einmal nachfragen, bevor ein selbst geänderter Text ersetzt wird
+          knopf.textContent = 'Deinen geänderten Text ersetzen? Noch einmal tippen';
+          scharf = setTimeout(ruecksetzen, 6000);
+          return;
+        }
+        if (scharf) { clearTimeout(scharf); scharf = null; }
+        laeuft = true; knopf.disabled = true; stich.disabled = true; knopf.textContent = 'Claude schreibt …';
+        laufText.textContent = 'Claude schreibt den Entwurf … das dauert meist 20 bis 60 Sekunden.';
+        ergebnis.replaceChildren();
+        try {
+          var r = await kiApi({ id: String(z.id), stichworte: stich.value.trim(), kanal: kanal });
+          if (!document.body.contains(kiBox)) return;   // Dialog wurde inzwischen geschlossen
+          var e = r.entwurf || {};
+          if (e.mail && f.mail && f.betr) { f.betr.value = e.mail.betreff || f.betr.value; f.mail.value = e.mail.text || f.mail.value; }
+          if (e.whatsapp && f.wa) f.wa.value = e.whatsapp.text || f.wa.value;
+          felder.forEach(function (el) { el.dataset.orig = el.value; });
+          f.links();
+          var teile = [EG.banner('Das ist ein Entwurf von Claude. Bitte lesen und nach Bedarf ändern. Es wurde nichts gesendet.', 'info')];
+          var hin = r.hinweise || [], rueck = r.rueckfragen || [];
+          function liste(t) { return h('ul', { style: 'margin:6px 0 0 18px;padding:0' }, t.map(function (x) { return h('li', { text: x }); })); }
+          if (hin.length) teile.push(EG.banner([h('strong', { text: 'Bitte prüfen' }), liste(hin)], 'warn'));
+          if (rueck.length) teile.push(EG.banner([h('strong', { text: 'Rückfragen an dich' }), liste(rueck)], 'info'));
+          if (EG.istAdmin() && r.verbrauch) teile.push(h('p', { class: 'feld-hinweis', text: 'Modell ' + (r.modell || '?') + ' · Tokens ein ' + r.verbrauch.eingabe + ' / aus ' + r.verbrauch.ausgabe }));
+          ergebnis.replaceChildren.apply(ergebnis, teile);
+          S.kiStatus = null;   // Zähler beim nächsten Öffnen neu holen
+        } catch (err) {
+          if (!document.body.contains(kiBox)) return;
+          var fb = EG.banner(err.message || 'Claude konnte keinen Entwurf schreiben. Bitte noch einmal versuchen oder von Hand schreiben.', 'fehler');
+          fb.setAttribute('role', 'alert');
+          ergebnis.replaceChildren(fb);
+        } finally {
+          laufText.textContent = '';
+          laeuft = false; knopf.disabled = false; stich.disabled = false; knopfText = 'Noch einmal mit Claude entwerfen'; knopf.textContent = knopfText;
+        }
+      }
+      knopf.addEventListener('click', los);
+      kiBox.replaceChildren(
+        h('div', { style: 'border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin:0 0 14px' },
+          EG.feld('Stichworte (freiwillig)', stich, 'Was soll Claude wissen oder zusagen? Name, Mail und Telefon des Kunden gehen nicht an Claude. Preise und Termine, die du hier nennst, gelten als belegt.'),
+          zaehl, knopf, laufText, ergebnis,
+          EG.istAdmin() && st.limit != null ? h('p', { class: 'feld-hinweis', text: 'Diesen Monat ' + (st.genutzt || 0) + ' von ' + st.limit + ' Claude-Antworten genutzt.' }) : null));
+    });
   }
 
   /* ====================================================================
@@ -1974,6 +2104,26 @@
     if (/^2/.test(s)) return wahl(/^3/);
     if (/^3/.test(s)) return wahl(/^4/);
     return undefined;
+  }
+  /** Paket K im Demo-Modus: erfundene Antwort ohne Netz. Die Stichworte „fehler“ zeigen die Fehlermeldung. */
+  async function demoKi(b) {
+    await new Promise(function (ok) { setTimeout(ok, b.aktion === 'status' ? 60 : 900); });
+    if (b.aktion === 'status') return { nutzbar: true, grund: '', schalter: 'an', genutzt: 12, limit: 300 };
+    var l = D.leads.filter(function (x) { return x.id === String(b.id); })[0];
+    if (!l) { var e0 = new Error('Diese Anfrage wurde nicht gefunden.'); e0.status = 404; throw e0; }
+    var st = String(b.stichworte || '').replace(/\s+/g, ' ').trim();
+    if (/^fehler$/i.test(st)) throw new Error('Claude ist gerade überlastet. Bitte in einer Minute noch einmal versuchen oder von Hand schreiben.');
+    var fz = [l.hersteller, l.modell].filter(Boolean).join(' ') || 'Fahrzeug', nrt = l.fahrzeugnr ? ' (Nr. ' + l.fahrzeugnr + ')' : '';
+    var anrede = ('Guten Tag ' + vollerName(l)).trim();
+    var satz = st ? st + (/[.!?]$/.test(st) ? '' : '.') : '';
+    var mailText = anrede + ',\n\nvielen Dank für Ihre Anfrage zum ' + fz + nrt + '.' + (satz ? ' Dazu kann ich Ihnen sagen: ' + satz : '') + '\n\nAm besten besprechen wir die Einzelheiten kurz am Telefon. Ich habe am Montag oder Dienstag Zeit für Sie. Wann passt es Ihnen?\n\nFreundliche Grüße\n' + EG.nutzerName() + '\nAutohaus Stieber (Demo)';
+    var waText = anrede + ',\n\nzu Ihrer Frage zum ' + fz + nrt + ':' + (satz ? ' ' + satz : ' gern am Telefon.') + ' Wann können wir kurz telefonieren?\n\nViele Grüße,\n' + EG.nutzerName() + ', Autohaus Stieber (Demo)';
+    var e = {};
+    if (b.kanal !== 'whatsapp') e.mail = { betreff: 'Ihre Anfrage zum ' + fz + nrt, text: mailText };
+    if (b.kanal !== 'mail') e.whatsapp = { text: waText };
+    var hin = ['Demo: Dieser Text ist erfunden und kommt nicht von Claude.'];
+    if (/rabatt|nachlass/i.test(st)) hin.push('Der Entwurf spricht von Rabatt/Nachlass/Verhandlung. Ein Nachlass darf weder zugesagt noch angedeutet werden (nur der Chef entscheidet).');
+    return { entwurf: e, hinweise: hin, rueckfragen: st ? [] : ['Soll ich dem Kunden einen konkreten Termin nennen? Sag mir in den Stichworten, welche Tage frei sind.'], modell: 'demo', verbrauch: { eingabe: 0, ausgabe: 0 }, gesendet: false };
   }
   async function demoApi(aktion, b) {
     demoStart();
