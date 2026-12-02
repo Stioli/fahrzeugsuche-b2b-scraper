@@ -1,4 +1,8 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.2, Stand 08.11.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.3, Stand 02.12.2026
+   2.3: Paket A „Anfragen“: Nachfassen bis Kauf oder Absage. Neues Ergebnis „Geschrieben, warte auf Antwort“ (mit Kanal Mail/WhatsApp),
+   „Wie weiter“ ist Pflicht, Vorschlag für den nächsten Kontakt vom Server (Tag 3, 7, 14, 30, 60, 90), Knopf „Ruhend“, Schnellfilter „Ruhend“,
+   Abschließen ohne „keine Rückmeldung“/„kauft später“, Nachfass-Dialog ohne Sperre (Kanäle nur wenn möglich, „Gesendet – eintragen“),
+   Ranking mit Reaktion (Median), Terminen und Verkäufen, Handy-Reihenfolge. Ältere Backend-Versionen ohne die neuen Felder laufen weiter.
    2.2: Filter je Spalte, feststehende Kopfzeile mit Sortierung, entprellte Suche, nur die geänderte Zeile neu laden, Konfliktschutz (stand/409),
    „Mir zuteilen“, Sammelzuteilung (nur Chef), Ranking der Verkäufer.
    Umzug aus dem Ankauf-Dashboard (leads.js, Leads 1.0 vom 26.10.2026).
@@ -13,7 +17,7 @@
    Diese Datei enthält KEINE Schlüssel, Listen-IDs oder Kundendaten. Es wird nie automatisch gesendet:
    WhatsApp und Mail öffnen sich nur als Entwurf bzw. als leerer Chat (wa.me / mailto).
    Im Browser (localStorage) steht nur: der Schalter „Nur meine“, ob das Ranking aufgeklappt ist, sowie Anfrage-ID und Uhrzeit des letzten Anrufs.
-   Demo (?demo=1): keine Netzaufrufe, zwölf erfundene Anfragen, Aktionen wirken nur im Speicher. */
+   Demo (?demo=1): keine Netzaufrufe, siebzehn erfundene Anfragen, Aktionen wirken nur im Speicher. */
 (function () {
   'use strict';
   var EG = window.EG;
@@ -52,6 +56,7 @@
      ==================================================================== */
   var CSS = ''
     + '.ld-leiste{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}'
+    + '.ld-leiste-oben,.ld-leiste-unten{display:contents}'
     + '.ld-zahl:empty{display:none}'
     + '.ld-suche{margin:0 0 10px}'
     + '.ld-feldfilter{background:#fff;border:1px solid var(--border);border-radius:14px;margin:0 0 12px}'
@@ -137,7 +142,7 @@
     + '.ld-rank > summary{cursor:pointer;min-height:48px;display:flex;align-items:center;gap:8px;padding:0 14px;font-weight:700}'
     + '.ld-rank-hinweis{font-weight:400;font-size:13px;color:var(--sub)}'
     + '.ld-rank-wrap{overflow-x:auto;padding:0 14px 12px}'
-    + '.ld-rank table{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}'
+    + '.ld-rank table{width:100%;border-collapse:collapse;font-size:14px;min-width:680px}'
     + '.ld-rank th{padding:6px 8px;text-align:right;font-size:12px;font-weight:700;letter-spacing:.03em;color:var(--sub);border-bottom:1px solid var(--border);white-space:normal;line-height:1.15;vertical-align:bottom}'
     + '.ld-rank td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}'
     + '.ld-rank th:first-child,.ld-rank td:first-child{text-align:left;width:30px;padding-right:0}'
@@ -148,6 +153,7 @@
     + '.ld-rank td .linklike{min-height:32px;padding:0;font-weight:700;text-decoration:none;font-size:14px}'
     + '.ld-rank td .linklike[aria-pressed=true]{background:var(--blau);color:#fff;border-radius:8px;padding:0 8px}'
     + '.ld-rank td.warn{color:var(--rot-text);font-weight:700}'
+    + '.ld-kl{display:block;margin:0 0 6px;font-size:15px;font-weight:600}'
     + '.ld-h{display:flex;align-items:center;gap:8px;margin:20px 0 10px;font-size:18px}'
     + 'summary.ld-h{cursor:pointer;min-height:44px}'
     + '.ld-zahl{background:#E8F0FB;color:var(--blau-dark);border-radius:999px;padding:1px 11px;font-size:14px;font-weight:700}'
@@ -180,6 +186,27 @@
     + '.ld-vor b{display:inline-block;min-width:96px}'
     + '.ld-vor span{white-space:pre-wrap}'
     + '.ld-toast{cursor:pointer}'
+    /* Version 2.3, Handy (unter 900 px): Reihenfolge im Reiter per CSS-order. Oben „+ Neue Anfrage“, dann Suche, Schnellfilter, Zähler, Liste;
+       Aktualisieren, Benachrichtigungen, Test-Pop-up, Push-Hinweis, Ranking und „Filter nach Feldern“ darunter. Das Ranking wird zu Karten (kein Seitwärtsrollen). */
+    + '@media (max-width:899px){.ld-root{display:flex;flex-direction:column}.ld-root > *{min-width:0}'
+    +   '.ld-leiste{display:contents}'
+    +   '.ld-leiste-oben{display:flex;gap:8px;order:1;margin:0 0 12px}.ld-leiste-oben .btn{flex:1 1 100%}'
+    +   '.ld-suche{order:2}.ld-schnellleiste{order:3}.ld-zaehler{order:4}.ld-tabelle,.ld-sammel{order:5}'
+    +   '.ld-leiste-unten{display:flex;flex-wrap:wrap;gap:8px;order:6;margin:4px 0 12px}'
+    +   '.ld-pushinfo{order:7}.ld-rank{order:8}.ld-feldfilter{order:9}'
+    +   '.ld-m-aus{display:none !important}'
+    +   '.ld-rank-wrap{overflow-x:visible;padding:0 10px 10px}'
+    +   '.ld-rank table,.ld-rank tbody,.ld-rank tr,.ld-rank td{display:block;min-width:0;width:auto}'
+    +   '.ld-rank thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}'
+    +   '.ld-rank tr{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;padding:8px 4px;border-bottom:1px solid var(--border)}'
+    +   '.ld-rank tr:last-child{border-bottom:0}'
+    +   '.ld-rank th:first-child,.ld-rank td:first-child{width:auto;padding:0}'
+    +   '.ld-rank td{padding:0;border:0;text-align:right;display:flex;justify-content:space-between;gap:8px;font-size:14px}'
+    +   '.ld-rank td::before{content:attr(data-l);color:var(--sub);font-size:12px;font-weight:700;text-align:left}'
+    +   '.ld-rank td:nth-child(1){display:none}'
+    +   '.ld-rank td:nth-child(2){grid-column:1 / -1;display:block;text-align:left;font-size:15px;margin-bottom:2px}'
+    +   '.ld-rank td:nth-child(2)::before{content:none}'
+    +   '.ld-rank tr.platz1 td{background:transparent}.ld-rank tr.platz1{background:var(--gold-bg);border-radius:10px}}'
     + '@media (max-width:420px){.ld-radio label{padding:8px 10px;font-size:14px}.ld-aktion .btn{flex:1 1 100%}.ld-leiste .btn{flex:1 1 100%}}';
   function css() {
     if (document.getElementById('ld-css')) return;
@@ -436,6 +463,7 @@
       var wvText = EG.fmtDatum(z.wiedervorlage) + (!istZu(z) && tage > 0 ? ' (' + tage + ' T überfällig)' : '');
       kvZeile('Nächster Kontakt', istZu(z) ? wvText : (tage > 0 ? EG.pill(wvText, 'rot') : (tage === 0 ? EG.pill(wvText + ' (heute)', 'gold') : wvText)));
     }
+    else if (istRuhend(z)) kvZeile('Nächster Kontakt', EG.pill('ruhend', 'grau'));
     if (z.termin_am) kvZeile('Termin am', fmtLokal(z.termin_am));
     if (z.erste_reaktion) kvZeile('Erste Reaktion', fmtLokal(z.erste_reaktion));
     return h('div', { class: 'karte ld-karte' + (hell ? ' ld-hell' : ''), 'data-id': z.id },
@@ -454,12 +482,14 @@
         h('button', { type: 'button', class: 'btn btn-primary', text: 'Kontakt erfassen', onclick: function () { dlgKontakt(z); } }),
         kannZuteilen(z) ? h('button', { type: 'button', class: 'btn btn-ghost', text: 'Mir zuteilen', title: 'Verkäufer = ' + S.me.kuerzel, onclick: function (ev) { mirZuteilen(z, ev.currentTarget); } }) : null,
         h('button', { type: 'button', class: 'btn btn-ghost', text: 'Bearbeiten', onclick: function () { dlgBearbeiten(z); } }),
-        h('button', { type: 'button', class: 'btn btn-ghost', text: 'Nachfass-Entwurf', onclick: function () { dlgEntwurf(z, false); } }),
+        h('button', { type: 'button', class: 'btn btn-ghost', text: 'Nachfass-Entwurf', onclick: function () { dlgEntwurf(z); } }),
         istTermin(z) ? h('button', { type: 'button', class: 'btn btn-ghost ld-akte', text: 'Verkaufsakte anlegen', onclick: function () { verkaufsakteAnlegen(z); } }) : null));
   }
 
   /* ---------- Zeilenansicht mit Filtern (Oli 01.11.2026) ---------- */
   function istZu(z) { return /^\s*[67]/.test(String(z.status || '')); }
+  /** Ruhend = offen, kein nächster Kontakt und nicht Status 1 (neue Anfragen ohne Termin sind nicht ruhend, sondern unbearbeitet). */
+  function istRuhend(z) { return !istZu(z) && !z.wiedervorlage && !/^\s*1/.test(String(z.status || '')); }
   /** Der Lead-Eingang war unsicher: Vermerk steht oben in der Notiz, von Hand prüfen. */
   function bittePruefen(z) { return /^BITTE PRÜFEN/.test(String(z.notiz || '')); }
   /** Neu = Status 1 und Anfrage in den letzten 30 Tagen. */
@@ -472,7 +502,8 @@
     ['ueber', 'Überfällig', function (z, t) { return !istZu(z) && !!z.wiedervorlage && z.wiedervorlage < t && z.wiedervorlage >= ymdPlus(t, -30); }],
     ['offen', 'Offen', function (z) { return !istZu(z); }],
     ['alle', 'Alle', function () { return true; }],
-    ['alt', 'Alt', function (z, t) { return !istZu(z) && !!z.wiedervorlage && z.wiedervorlage < ymdPlus(t, -30); }]
+    ['alt', 'Alt', function (z, t) { return !istZu(z) && !!z.wiedervorlage && z.wiedervorlage < ymdPlus(t, -30); }],
+    ['ruhend', 'Ruhend', function (z) { return istRuhend(z); }]
   ];
   /** Filter je Feld: [Schlüssel, Beschriftung, Art]. text = enthält, wahl = gleich, janein = Ja/Nein (Schalter), von/bis = Datumsgrenze. */
   var FELD_FILTER = [
@@ -551,7 +582,7 @@
 
   function kurzDatum(ymd) { return ymd ? EG.fmtDatum(ymd).replace(/\.\d{2}(\d{2})$/, '.$1') : '–'; }
   function wvMarke(z) {
-    if (!z.wiedervorlage) return h('span', { class: 'muted', text: '–' });
+    if (!z.wiedervorlage) return istRuhend(z) ? EG.pill('ruhend', 'grau') : h('span', { class: 'muted', text: '–' });
     var t = heuteBerlin(), d = kurzDatum(z.wiedervorlage);
     if (istZu(z)) return h('span', { class: 'muted', text: d });
     if (z.wiedervorlage < t) return EG.pill(d, 'rot');
@@ -972,33 +1003,41 @@
   }
 
   /* ---------- Ranking der Verkäufer ---------- */
-  function minLokal(s) {
-    var m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(s || ''));
-    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : null;
-  }
-  /** Anfragezeit (UTC-Zeitstempel) als Berliner Ortszeit, vergleichbar mit erste_reaktion (Ortszeit ohne Zone). */
-  function anfrageLokal(z) {
-    if (!z.anfrage_iso) return null;
-    var d = new Date(z.anfrage_iso); if (isNaN(d.getTime())) return null;
-    return minLokal(d.toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' }));
-  }
   function fmtDauer(min) {
     if (min < 90) return Math.round(min) + ' Min.';
     if (min < 48 * 60) return (Math.round(min / 6) / 10).toFixed(1).replace('.', ',') + ' Std.';
     return (Math.round(min / 144) / 10).toFixed(1).replace('.', ',') + ' Tage';
   }
   var SF = {}; SCHNELL.forEach(function (s) { SF[s[0]] = s[2]; });   // „Offen“ und „Überfällig“ genau wie bei den Schnellfiltern
+  /** Median einer Zahlenliste, null bei leerer Liste. */
+  function median(a) {
+    if (!a.length) return null;
+    var s = a.slice().sort(function (x, y) { return x - y; }), m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+  /** Öffnungsminuten bis zur ersten Reaktion (reaktion_min vom Server); fehlt das Feld (älteres Backend) oder ist es leer: null. */
+  function reaktionMin(z) {
+    if (z.reaktion_min == null || z.reaktion_min === '') return null;
+    var n = Number(z.reaktion_min);
+    return isFinite(n) && n >= 0 ? n : null;
+  }
+  function neueGruppe(key, label) { return { key: key, label: label, offen: 0, heute: 0, ueber: 0, ohne7: 0, kontaktHeute: 0, rm: [], median: null, termine: 0, verkauft: 0 }; }
+  /** Reihenfolge: Verkauft (mehr zuerst), Termine (mehr zuerst), Reaktion-Median (schneller zuerst, ohne Wert zuletzt), dann Name. */
+  function rankVergleich(a, b) {
+    var ma = a.median == null ? Infinity : a.median, mb = b.median == null ? Infinity : b.median;
+    return (b.verkauft - a.verkauft) || (b.termine - a.termine) || (ma === mb ? 0 : (ma < mb ? -1 : 1)) || a.label.localeCompare(b.label, 'de');
+  }
   function rankingDaten() {
     var t = heuteBerlin(), vor7 = ymdPlus(t, -7), vor30 = ymdPlus(t, -30);
     var akt = S.me && Array.isArray(S.me.verkaeufer_aktiv) ? S.me.verkaeufer_aktiv.slice() : [];
     var gr = {}, reihenfolge = [];
     function gruppe(label) {
       var k = kz(label);
-      if (!gr[k]) { gr[k] = { key: k, label: label, offen: 0, heute: 0, ueber: 0, ohne7: 0, kontaktHeute: 0, rs: 0, rn: 0 }; reihenfolge.push(k); }
+      if (!gr[k]) { gr[k] = neueGruppe(k, label); reihenfolge.push(k); }
       return gr[k];
     }
     akt.forEach(gruppe);
-    var rest = { key: '', label: 'nicht zugeteilt / sonstige', offen: 0, heute: 0, ueber: 0, ohne7: 0, kontaktHeute: 0, rs: 0, rn: 0 };
+    var rest = neueGruppe('', 'nicht zugeteilt / sonstige');
     (S.alle || []).forEach(function (z) {
       var g = zugeteilt(z) ? gruppe(z.verkaeufer) : rest;
       if (SF.offen(z, t)) {
@@ -1006,16 +1045,18 @@
         if (z.wiedervorlage === t) g.heute++;                         // wie die „heute“-Marke in der Liste (wvMarke)
         if (SF.ueber(z, t)) g.ueber++;
         var ref = z.letzter_kontakt || z.anfrage;                     // ohne Kontakt: seit der Anfrage
-        if (ref && ref < vor7) g.ohne7++;
+        if (ref && ref < vor7 && !istRuhend(z)) g.ohne7++;            // Ruhende zählen nicht als „ohne Kontakt“
       }
       if (z.letzter_kontakt === t) g.kontaktHeute++;
-      if (z.anfrage && z.anfrage >= vor30 && z.erste_reaktion) {
-        var a = anfrageLokal(z), e = minLokal(z.erste_reaktion);
-        if (a != null && e != null && e >= a) { g.rs += (e - a) / 60000; g.rn++; }
+      if (z.anfrage && z.anfrage >= vor30) {                          // Anfragen der letzten 30 Tage
+        var rm = reaktionMin(z); if (rm != null) g.rm.push(rm);
+        if (z.termin_am) g.termine++;
+        if (/^\s*6/.test(String(z.status || ''))) g.verkauft++;
       }
     });
     var liste = reihenfolge.map(function (k) { return gr[k]; });
-    liste.sort(function (a, b) { return b.offen - a.offen || a.label.localeCompare(b.label, 'de'); });
+    liste.concat([rest]).forEach(function (g) { g.median = median(g.rm); });
+    liste.sort(rankVergleich);
     return { liste: liste, rest: rest };
   }
   function rankingZeichnen() {
@@ -1023,20 +1064,24 @@
     var d = rankingDaten(), sel = S.f.felder.verkaeufer || '';
     function zeile(g, platz, istRest) {
       var an = istRest ? sel === KEIN_WERT : kz(sel) === g.key && !!sel;
+      var gold = platz === 1 && g.verkauft > 0 && !istRest;           // Gold nur für Platz 1 mit mindestens einem Verkauf
       var knopf = h('button', {
         type: 'button', class: 'linklike', text: g.label, 'aria-pressed': an ? 'true' : 'false',
         title: an ? 'Filter Verk. wieder aufheben' : 'Anfragen von ' + g.label + ' zeigen (Filter Verk.)',
         onclick: function () { verkaeuferFilter(istRest ? KEIN_WERT : g.label); }
       });
-      return h('tr', { class: (platz === 1 && g.offen > 0 ? 'platz1' : '') + (istRest ? ' rest' : '') },
+      function td(l, text, kl2, titel) { return h('td', { 'data-l': l, class: kl2 || '', text: text, title: titel || '' }); }
+      return h('tr', { class: (gold ? 'platz1' : '') + (istRest ? ' rest' : '') },
         h('td', { text: istRest ? '' : String(platz) }),
-        h('td', {}, knopf, platz === 1 && g.offen > 0 && !istRest ? ' ' : null, platz === 1 && g.offen > 0 && !istRest ? EG.pill('Platz 1', 'gold') : null),
-        h('td', { text: String(g.offen) }),
-        h('td', { text: String(g.heute) }),
-        h('td', { class: g.ueber ? 'warn' : '', text: String(g.ueber) }),
-        h('td', { class: g.ohne7 ? 'warn' : '', text: String(g.ohne7) }),
-        h('td', { text: String(g.kontaktHeute) }),
-        h('td', { text: g.rn ? fmtDauer(g.rs / g.rn) : '–', title: g.rn ? 'Mittel aus ' + g.rn + ' Anfragen der letzten 30 Tage' : 'keine Daten' }));
+        h('td', {}, knopf, gold ? ' ' : null, gold ? EG.pill('Platz 1', 'gold') : null),
+        td('Offen', String(g.offen)),
+        td('Heute fällig', String(g.heute)),
+        td('Überfällig', String(g.ueber), g.ueber ? 'warn' : ''),
+        td('Über 7 Tage ohne Kontakt', String(g.ohne7), g.ohne7 ? 'warn' : ''),
+        td('Heute kontaktiert', String(g.kontaktHeute)),
+        td('Reaktion (Median)', g.median != null ? fmtDauer(g.median) : '–', '', g.median != null ? 'Median aus ' + g.rm.length + ' Anfragen der letzten 30 Tage, in Öffnungszeit' : 'keine Daten'),
+        td('Termine (30 Tage)', String(g.termine)),
+        td('Verkauft (30 Tage)', String(g.verkauft)));
     }
     body.replaceChildren.apply(body, d.liste.map(function (g, i) { return zeile(g, i + 1, false); }).concat([zeile(d.rest, 0, true)]));
   }
@@ -1046,9 +1091,9 @@
   }
   function rankingBauen() {
     S.rankBody = h('tbody');
-    var th = ['', 'Verkäufer', 'Offen', 'Heute fällig', 'Überfällig', 'Über 7 Tage ohne Kontakt', 'Heute kontaktiert', 'Ø Reaktion (30 Tage)'];
+    var th = ['', 'Verkäufer', 'Offen', 'Heute fällig', 'Überfällig', 'Über 7 Tage ohne Kontakt', 'Heute kontaktiert', 'Reaktion (Median, 30 Tage)', 'Termine (30 Tage)', 'Verkauft (30 Tage)'];
     var det = h('details', { class: 'ld-rank' },
-      h('summary', {}, 'Ranking Verkäufer ', h('span', { class: 'ld-rank-hinweis', text: '– sortiert nach offenen Anfragen; Klick auf einen Namen filtert die Liste' })),
+      h('summary', {}, 'Ranking Verkäufer ', h('span', { class: 'ld-rank-hinweis', text: '– sortiert nach Verkauft, dann Termine, dann schnellster Reaktion (30 Tage); Klick auf einen Namen filtert die Liste' })),
       h('div', { class: 'ld-rank-wrap' }, h('table', {},
         h('thead', {}, h('tr', {}, th.map(function (x) { return h('th', { scope: 'col', text: x }); }))), S.rankBody)));
     if (S.rankOffen === null) {
@@ -1066,14 +1111,16 @@
   function zeichnen() {
     var root = S.root; if (!root) return;
     var me = S.me, out = [];
+    root.classList.add('ld-root');   // am Handy: Spalte mit CSS-order (siehe CSS „Version 2.3“)
     S.fEls = {}; S.kopf = null; S.sammelEl = null; S.rankBody = null; S.resetEl = null; clearTimeout(S.dbT); S.dbT = null;
     if (EG.demo) out.push(EG.banner('Demo: Die Anfragen sind erfunden. Aktionen wirken nur in diesem Fenster.', 'info'));
     if (me && me.testmodus) out.push(EG.banner([h('strong', { text: 'Testmodus' }), ' – nichts wird gespeichert. Kontakt und Neuanlage zeigen nur eine Vorschau.'], 'warn'));
+    // Am PC eine Reihe (die beiden Gruppen sind dort display:contents), am Handy „+ Neue Anfrage“ oben, der Rest unter der Liste.
+    // „Benachrichtigungen einschalten“ nur am Handy ausgeblendet, sobald ein Gerät angemeldet ist (siehe pushInfo); „Test-Pop-up“ am Handy nur für den Chef.
     var leiste = [
-      h('button', { type: 'button', class: 'btn btn-primary', text: '+ Neue Anfrage', onclick: dlgNeu }),
       h('button', { type: 'button', class: 'btn btn-ghost', text: 'Aktualisieren', onclick: function () { laden(false); } }),
-      h('button', { type: 'button', class: 'btn btn-ghost', text: 'Benachrichtigungen einschalten', onclick: function () { pushEinschalten().catch(EG.fehler); } }),
-      h('button', { type: 'button', class: 'btn btn-ghost', text: 'Test-Pop-up', onclick: testPopup })];
+      h('button', { type: 'button', class: 'btn btn-ghost', id: 'ld-b-push', text: 'Benachrichtigungen einschalten', onclick: function () { pushEinschalten().catch(EG.fehler); } }),
+      h('button', { type: 'button', class: 'btn btn-ghost' + (istChef() ? '' : ' ld-m-aus'), id: 'ld-b-test', text: 'Test-Pop-up', onclick: testPopup })];
     if (istChef() && S.alle) {
       var ak = h('button', { type: 'button', class: 'btn btn-ghost ld-auswahlknopf', text: S.waehlen ? 'Auswahl beenden' : 'Auswählen', 'aria-pressed': S.waehlen ? 'true' : 'false',
         title: 'Mehrere Anfragen markieren und gemeinsam einem Verkäufer zuteilen',
@@ -1084,8 +1131,10 @@
         } });
       leiste.push(ak);
     }
-    out.push(h('div', { class: 'ld-leiste' }, leiste));
-    out.push(h('div', { id: 'ld-push-info' }));
+    out.push(h('div', { class: 'ld-leiste' },
+      h('div', { class: 'ld-leiste-oben' }, h('button', { type: 'button', class: 'btn btn-primary', text: '+ Neue Anfrage', onclick: dlgNeu })),
+      h('div', { class: 'ld-leiste-unten' }, leiste)));
+    out.push(h('div', { id: 'ld-push-info', class: 'ld-pushinfo' }));
 
     S.chipEls = [];
     if (!S.alle) {
@@ -1116,7 +1165,7 @@
           onclick: function () { S.f.nurMeine = !S.f.nurMeine; lsSet(LS_MEINE, S.f.nurMeine ? '1' : '0'); S.max = 100; fuelleZeilen(); }
         }));
       }
-      out.push(h('div', { class: 'leiste' }, chips));
+      out.push(h('div', { class: 'leiste ld-schnellleiste' }, chips));
 
       S.kopf = kopfBauen();       // Kopf- und Filterzeile nur hier (nicht in fuelleZeilen): der Eingabefokus bleibt beim Tippen erhalten
       var det = h('details', { class: 'ld-feldfilter' },
@@ -1214,7 +1263,8 @@
     var liste = h('div', { class: 'ld-vor' });
     Object.keys(v.felder).forEach(function (k) {
       var w = v.felder[k];
-      if (k === 'N_x00e4_chsteWiedervorlage' || k === 'Anfragedatum') w = EG.fmtDatum(berlinYmd(w));
+      if (w === null || w === undefined || w === '') w = '(leer)';
+      else if (k === 'N_x00e4_chsteWiedervorlage' || k === 'Anfragedatum') w = EG.fmtDatum(berlinYmd(w));
       else if (ZEIT_FELDER[k] && w) w = berlinZeit(w);
       else if (typeof w === 'boolean') w = w ? 'Ja' : 'Nein';
       liste.appendChild(h('div', {}, h('b', { text: FELDNAME[k] || k }), ' ', h('span', { text: String(w) })));
@@ -1227,27 +1277,54 @@
   /* ====================================================================
      Kontakt erfassen
      ==================================================================== */
-  /** Kontakt erfassen: Ergebnis, was besprochen, wie weiter, nächster Kontakt (Pflicht, außer bei „Kein Interesse“).
-      Bei „Termin“ stattdessen Datum und Uhrzeit des Termins. Nichts davon wird ohne Speichern abgeschickt. */
-  async function dlgKontakt(z) {
+  /** Vorschlag für den nächsten Kontakt nach schriftlichem Kontakt (vom Server: nachfass_naechster, Tag 3/7/14/30/60/90 ab dem ersten Schreiben).
+      Ältere Backend-Version ohne das Feld: heute + 3 Tage. Leer = Serie durch, Ruhend. nr = die wievielte Nachfass-Runde das wäre (0 = unbekannt). */
+  function nachfassVorschlag(z, heute) {
+    var n = z.nachfass_naechster;
+    if (n === undefined || n === null) return { datum: ymdPlus(heute, 3), ruhend: false, nr: 0 };
+    var nr = (Number(z.nachfass_anzahl) || 0) + 1;
+    if (!n) return { datum: '', ruhend: true, nr: nr };
+    return { datum: n < heute ? ymdPlus(heute, 3) : n, ruhend: false, nr: nr };   // Liste war über Nacht offen: Vorschlag nicht in der Vergangenheit
+  }
+  var KONTAKT_ERG = [['erreicht', 'Gesprochen'], ['nicht_erreicht', 'Nicht erreicht'], ['geschrieben', 'Geschrieben, warte auf Antwort'],
+    ['angebot', 'Angebot geschickt'], ['termin', 'Termin'], ['kein_interesse', 'Abschließen']];
+  var KONTAKT_KANAL = [['mail', 'Mail'], ['whatsapp', 'WhatsApp']];
+  var GRUND_GESPERRT = ['keine rückmeldung', 'kauft später'];   // sind kein Abschluss mehr: Nachfassen läuft weiter
+
+  /** Kontakt erfassen: Ergebnis, was besprochen, wie weiter (Pflicht), nächster Kontakt (Pflicht oder „Ruhend“).
+      Bei „Termin“ stattdessen Datum und Uhrzeit des Termins, bei „Abschließen“ der Grund.
+      vor (optional): { ergebnis, kanal } belegt das Fenster vor, z. B. nach „Gesendet – eintragen“. Nichts wird ohne Speichern abgeschickt. */
+  async function dlgKontakt(z, vor) {
+    vor = vor || {};
     var me = S.me, heute = heuteBerlin();
-    var grund = (me.auswahl && me.auswahl.field_19) || [];
+    var grund = ((me.auswahl && me.auswahl.field_19) || []).filter(function (g) { return GRUND_GESPERRT.indexOf(kl(g).trim()) < 0; });
     var folge = Number(z.nicht_erreicht_folge) || 0;   // so oft hintereinander „nicht erreicht“
-    var wvManuell = false, fertig = false, ergebnisR = null, ergebnisWert = null, stand = z.geaendert || '';
+    var nv = nachfassVorschlag(z, heute);
+    var start = KONTAKT_ERG.filter(function (o) { return o[0] === vor.ergebnis; }).length ? vor.ergebnis : 'erreicht';
+    var kanal = (vor.kanal === 'mail' || vor.kanal === 'whatsapp') ? vor.kanal : '';
+    var wvManuell = false, weiterManuell = false, ruhend = false, fertig = false, ergebnisR = null, ergebnisWert = null, stand = z.geaendert || '';
 
     // Ergebnis
     var radios = h('div', { class: 'ld-radio' });
     var radioEls = [];
-    [['erreicht', 'Erreicht'], ['nicht_erreicht', 'Nicht erreicht'], ['termin', 'Termin'], ['angebot', 'Angebot geschickt'], ['kein_interesse', 'Kein Interesse']].forEach(function (o, i) {
-      var inp = h('input', { type: 'radio', name: 'ld-erg', value: o[0], checked: i === 0, onchange: umschalten });
+    KONTAKT_ERG.forEach(function (o) {
+      var inp = h('input', { type: 'radio', name: 'ld-erg', value: o[0], checked: o[0] === start, onchange: umschalten });
       radioEls.push(inp);
       radios.appendChild(h('label', {}, inp, o[1]));
     });
 
-    // Vorschlag nach zwei Fehlversuchen (nur ein Hinweis, nichts passiert von allein)
-    var vorschlag = EG.banner([
-      'Das wäre der ' + (folge + 1) + '. Versuch ohne Erfolg. Mit Grund „keine Rückmeldung“ abschließen?',
-      h('div', {}, h('button', { type: 'button', class: 'btn btn-ghost btn-klein', text: 'Als „Kein Interesse“ abschließen', onclick: abschliessenVorschlagen }))], 'warn');
+    // Kanal (nur bei „Geschrieben“, freiwillig; zweiter Klick nimmt die Wahl zurück)
+    var kanalKnoepfe = KONTAKT_KANAL.map(function (k) {
+      return h('button', { type: 'button', class: 'chip', 'aria-pressed': 'false', text: k[1], onclick: function () { kanal = kanal === k[0] ? '' : k[0]; kanalAktualisieren(); } });
+    });
+    var kanalFeld = h('div', { class: 'feld', role: 'group', 'aria-labelledby': 'ld-k-kanal-l' },
+      h('span', { class: 'ld-kl', id: 'ld-k-kanal-l', text: 'Kanal (freiwillig)' }), h('div', { class: 'chips' }, kanalKnoepfe));
+    function kanalAktualisieren() {
+      kanalKnoepfe.forEach(function (b, i) { b.setAttribute('aria-pressed', kanal === KONTAKT_KANAL[i][0] ? 'true' : 'false'); });
+    }
+
+    // Hinweis nach zwei Fehlversuchen (nur ein Hinweis, kein Knopf)
+    var vorschlag = EG.banner('Das wäre der ' + (folge + 1) + '. Versuch ohne Erfolg. Vielleicht besser schreiben?', 'warn');
     vorschlag.hidden = true;
 
     // Termin
@@ -1256,42 +1333,72 @@
     var terminZeile = h('div', { class: 'zeile2' }, EG.feld('Datum des Termins *', tDatum), EG.feld('Uhrzeit *', tZeit));
     terminZeile.hidden = true;
 
-    // Kein Interesse
+    // Abschließen (Grund; „keine Rückmeldung“ und „kauft später“ gibt es nicht mehr)
     var grundSel = h('select', { id: 'ld-k-grund' }, h('option', { value: '', text: 'bitte wählen' }), grund.map(function (g) { return h('option', { value: g, text: g }); }));
     var grundFeld = EG.feld('Grund nicht gekauft *', grundSel); grundFeld.hidden = true;
+    grundSel.addEventListener('change', function () { notizAktualisieren(); });
 
-    // Was wurde besprochen (freiwillig)
+    // Was wurde besprochen (freiwillig, bei „sonstige Gründe“ Pflicht)
     var notiz = h('textarea', { id: 'ld-k-notiz', style: 'min-height:80px' });
     var notizFeld = EG.feld('Was wurde besprochen? (freiwillig)', notiz);
+    var notizLabel = notizFeld.querySelector('label');
+    function notizPflicht() { return erg() === 'kein_interesse' && kl(grundSel.value).trim() === 'sonstige gründe'; }
+    function notizAktualisieren() {
+      var pfl = notizPflicht();
+      notizLabel.textContent = 'Was wurde besprochen?' + (pfl ? ' *' : ' (freiwillig)');
+      notiz.setAttribute('aria-required', pfl ? 'true' : 'false');
+    }
 
-    // Wie weiter: Textfeld plus Schnellknöpfe, ein Knopf füllt das Feld
+    // Wie weiter (Pflicht): Textfeld plus Schnellknöpfe, ein Knopf füllt das Feld. Vorbelegt, solange nichts von Hand eingegeben wurde.
     var weiter = h('input', { type: 'text', id: 'ld-k-weiter', maxLength: 255, autocomplete: 'off', placeholder: 'oder eigener Text' });
     var weiterKnoepfe = ['Anrufen', 'WhatsApp', 'Mail', 'Angebot', 'Wartet auf Kunde'].map(function (w) {
-      return h('button', { type: 'button', class: 'chip', 'aria-pressed': 'false', text: w, onclick: function () { weiter.value = w; weiterAktualisieren(); } });
+      return h('button', { type: 'button', class: 'chip', 'aria-pressed': 'false', text: w, onclick: function () { weiter.value = w; weiterManuell = true; weiterAktualisieren(); } });
     });
-    var weiterFeld = h('div', { class: 'feld' }, h('label', { for: 'ld-k-weiter', text: 'Wie weiter' }), weiter, h('div', { class: 'chips ld-schnell' }, weiterKnoepfe));
+    var weiterFeld = h('div', { class: 'feld' }, h('label', { for: 'ld-k-weiter', text: 'Wie weiter *' }), weiter, h('div', { class: 'chips ld-schnell' }, weiterKnoepfe));
     function weiterAktualisieren() {
       weiterKnoepfe.forEach(function (b) { b.setAttribute('aria-pressed', b.textContent === weiter.value.trim() ? 'true' : 'false'); });
     }
-    weiter.addEventListener('input', weiterAktualisieren);
+    weiter.addEventListener('input', function () { weiterManuell = true; weiterAktualisieren(); });
+    function weiterVorgabe(e) { return e === 'nicht_erreicht' ? 'Anrufen' : ((e === 'geschrieben' || e === 'angebot') ? 'Wartet auf Kunde' : ''); }
 
-    // Nächster Kontakt: Vorgabe nicht erreicht +1, sonst +2 Werktage, bis von Hand gewählt
-    var wvInp = h('input', { type: 'date', id: 'ld-k-wv', min: heute, value: EG.plusWerktage(heute, 2) });
+    // Nächster Kontakt: nach Schreiben der Vorschlag vom Server (oder Ruhend), nicht erreicht +1, sonst +2 Werktage, bis von Hand gewählt
+    var wvInp = h('input', { type: 'date', id: 'ld-k-wv', min: heute, value: '' });
     var wvHinweis = h('div', { class: 'feld-hinweis' });
+    var wvVorschlag = h('div', { class: 'feld-hinweis', style: 'font-weight:600' });
     var WV = [['Morgen', EG.plusWerktage(heute, 1)], ['2 Tage', EG.plusWerktage(heute, 2)], ['1 Woche', ymdPlus(heute, 7)]];
     var wvKnoepfe = WV.map(function (w) {
       return h('button', {
         type: 'button', class: 'chip', 'aria-pressed': 'false', text: w[0], title: wochentag(w[1]) + ', ' + EG.fmtDatum(w[1]),
-        onclick: function () { wvInp.value = w[1]; wvManuell = true; wvAktualisieren(); }
+        onclick: function () { wvInp.value = w[1]; ruhend = false; wvManuell = true; wvAktualisieren(); }
       });
     });
-    var wvFeld = h('div', { class: 'feld' }, h('label', { for: 'ld-k-wv', text: 'Nächster Kontakt *' }), wvInp, wvHinweis, h('div', { class: 'chips ld-schnell' }, wvKnoepfe));
-    function wvAktualisieren() {
-      wvKnoepfe.forEach(function (b, i) { b.setAttribute('aria-pressed', WV[i][1] === wvInp.value ? 'true' : 'false'); });
-      wvHinweis.textContent = wvInp.value ? wochentag(wvInp.value) + ', ' + EG.fmtDatum(wvInp.value) : 'Bitte ein Datum wählen.';
+    var ruhKnopf = h('button', {
+      type: 'button', class: 'chip', 'aria-pressed': 'false', text: 'Ruhend',
+      title: 'Kein Nachfassen mehr von uns aus: die Anfrage bleibt offen, hat aber keinen nächsten Kontakt.',
+      onclick: function () {
+        ruhend = !ruhend; wvManuell = true;
+        if (ruhend) wvInp.value = '';
+        else { var v = wvVorgabe(erg()); wvInp.value = v.datum || ymdPlus(heute, 3); }
+        wvAktualisieren();
+      }
+    });
+    var wvFeld = h('div', { class: 'feld' }, h('label', { for: 'ld-k-wv', text: 'Nächster Kontakt *' }), wvInp, wvVorschlag, wvHinweis, h('div', { class: 'chips ld-schnell' }, wvKnoepfe, ruhKnopf));
+    function wvVorgabe(e) {
+      if (e === 'geschrieben' || e === 'angebot') return { datum: nv.datum, ruhend: nv.ruhend };
+      return { datum: EG.plusWerktage(heute, e === 'nicht_erreicht' ? 1 : 2), ruhend: false };
     }
-    wvInp.addEventListener('input', function () { wvManuell = true; wvAktualisieren(); });
-    wvInp.addEventListener('change', function () { wvManuell = true; wvAktualisieren(); });
+    function wvAktualisieren() {
+      var e = erg(), weiterfuehrend = e !== 'termin' && e !== 'kein_interesse';
+      wvKnoepfe.forEach(function (b, i) { b.setAttribute('aria-pressed', !ruhend && WV[i][1] === wvInp.value ? 'true' : 'false'); });
+      ruhKnopf.setAttribute('aria-pressed', ruhend ? 'true' : 'false');
+      wvHinweis.textContent = ruhend ? 'Ruhend: kein Nachfassen mehr von uns aus. Die Anfrage bleibt offen.'
+        : (wvInp.value ? wochentag(wvInp.value) + ', ' + EG.fmtDatum(wvInp.value) : 'Bitte ein Datum wählen oder „Ruhend“.');
+      weiterFeld.hidden = !weiterfuehrend || ruhend;   // bei Ruhend setzt das Backend „Ruhend“ als Wie weiter
+      wvFeld.hidden = !weiterfuehrend;
+    }
+    function wvEingabe() { ruhend = false; wvManuell = true; wvAktualisieren(); }
+    wvInp.addEventListener('input', wvEingabe);
+    wvInp.addEventListener('change', wvEingabe);
 
     var uebern = null, uebernZeile;
     if (me.kuerzel) {
@@ -1304,27 +1411,26 @@
 
     function erg() { var c = radioEls.filter(function (r) { return r.checked; })[0]; return c ? c.value : 'erreicht'; }
     function umschalten() {
-      var e = erg(), weiterfuehrend = e !== 'termin' && e !== 'kein_interesse';
+      var e = erg(), schriftlich = e === 'geschrieben' || e === 'angebot';
       radioEls.forEach(function (r) { r.parentNode.classList.toggle('an', r.checked); });
       vorschlag.hidden = !(e === 'nicht_erreicht' && folge >= 2);
       terminZeile.hidden = e !== 'termin';
       grundFeld.hidden = e !== 'kein_interesse';
-      weiterFeld.hidden = wvFeld.hidden = !weiterfuehrend;
-      if (!wvManuell) wvInp.value = EG.plusWerktage(heute, e === 'nicht_erreicht' ? 1 : 2);
+      kanalFeld.hidden = e !== 'geschrieben';
+      notizAktualisieren();
+      if (!weiterManuell) weiter.value = weiterVorgabe(e);   // Handeingaben bleiben stehen
+      weiterAktualisieren();
+      if (!wvManuell) { var v = wvVorgabe(e); wvInp.value = v.datum; ruhend = v.ruhend; }
+      wvVorschlag.textContent = !schriftlich ? '' : (nv.nr ? (nv.ruhend ? 'Vorschlag: Ruhend (kein weiterer Nachfass-Termin).' : 'Vorschlag: Nachfassen Nr. ' + nv.nr) : 'Vorschlag: in 3 Tagen nachfassen.');
+      wvVorschlag.hidden = !wvVorschlag.textContent;
       wvAktualisieren();
     }
-    /** Schaltet auf „Kein Interesse“ und wählt den Grund „keine Rückmeldung“, falls es ihn in der Liste gibt. */
-    function abschliessenVorschlagen() {
-      var ki = radioEls.filter(function (r) { return r.value === 'kein_interesse'; })[0];
-      ki.checked = true; umschalten();
-      var passend = grund.filter(function (g) { return kl(g) === 'keine rückmeldung'; })[0];
-      if (passend) grundSel.value = passend;
-    }
+    kanalAktualisieren();
     umschalten();
 
     var inhalt = h('div', {},
       h('p', { style: 'margin:0 0 10px;font-size:15px', text: (vollerName(z) || '(ohne Name)') + ' · ' + (z.status || 'ohne Status') }),
-      radios, vorschlag, terminZeile, grundFeld, notizFeld, weiterFeld, wvFeld, uebernZeile, meld);
+      radios, vorschlag, terminZeile, grundFeld, kanalFeld, notizFeld, weiterFeld, wvFeld, uebernZeile, meld);
 
     var prim = null;
     var p = EG.dialog({
@@ -1342,15 +1448,19 @@
               if (terminAm < jetztBerlin()) { tDatum.focus(); return 'Der Termin liegt in der Vergangenheit. Bitte Datum und Uhrzeit prüfen.'; }
             } else if (e === 'kein_interesse') {
               if (!grundSel.value) { grundSel.focus(); return 'Bitte den Grund wählen.'; }
+              if (notizPflicht() && !notiz.value.trim()) { notiz.focus(); return 'Bei „sonstige Gründe“ bitte kurz schreiben, warum.'; }
             } else {
-              if (!wvInp.value) { wvInp.focus(); return 'Bitte den nächsten Kontakt eintragen: Datum wählen oder Morgen, 2 Tage oder 1 Woche antippen.'; }
-              if (wvInp.value < heute) { wvInp.focus(); return 'Der nächste Kontakt liegt in der Vergangenheit. Bitte ein Datum ab heute wählen.'; }
+              if (!ruhend && !weiter.value.trim()) { weiter.focus(); return 'Bitte eintragen, wie es weiter geht: einen Knopf antippen oder eigenen Text schreiben.'; }
+              if (!ruhend && !wvInp.value) { wvInp.focus(); return 'Bitte den nächsten Kontakt eintragen: Datum wählen, Morgen, 2 Tage oder 1 Woche antippen, oder „Ruhend“ wählen.'; }
+              if (!ruhend && wvInp.value < heute) { wvInp.focus(); return 'Der nächste Kontakt liegt in der Vergangenheit. Bitte ein Datum ab heute wählen.'; }
             }
             var daten = { id: z.id, ergebnis: e, notiz: notiz.value, grund: e === 'kein_interesse' ? grundSel.value : '', uebernehmen: !!(uebern && uebern.checked) };
             if (stand) daten.stand = stand;   // Konfliktschutz
             if (e === 'termin') { daten.schritt = 'Termin'; daten.termin_am = terminAm; daten.wiedervorlage = tDatum.value; }
             else if (e === 'kein_interesse') { daten.schritt = ''; daten.wiedervorlage = ''; }
+            else if (ruhend) daten.ruhend = true;   // ohne Datum und ohne „schritt“: das Backend setzt „Ruhend“
             else { daten.schritt = weiter.value.trim(); daten.wiedervorlage = wvInp.value; }
+            if (e === 'geschrieben' && kanal) daten.kanal = kanal;
             meld.replaceChildren();
             var r;
             try { r = await api('kontakt', daten); }
@@ -1535,42 +1645,58 @@
   }
 
   /* ====================================================================
-     Nachfass-Entwurf (nichts wird gesendet)
+     Nachfass-Entwurf (nichts wird gesendet). Seit 2.3 ohne Sperre: der Entwurf kommt immer.
+     Gezeigt werden nur Kanäle, die möglich sind (WhatsApp mit Handynummer, Mail mit Adresse). Nach dem Senden von Hand:
+     „Gesendet – eintragen“ öffnet „Kontakt erfassen“ vorbelegt mit „Geschrieben“ und dem Kanal.
      ==================================================================== */
-  function dlgEntwurf(z, trotzdem) {
+  function dlgEntwurf(z) {
     var box = h('div', {}, h('p', { class: 'muted', text: 'Entwurf wird erstellt …' }));
     EG.dialog({ titel: 'Nachfass-Entwurf', inhalt: box, breit: true, keinFokus: true, knoepfe: [{ text: 'Schließen', art: 'ghost', wert: null }] });
-    entwurfLaden(box, z, trotzdem);
+    entwurfLaden(box, z);
   }
-  async function entwurfLaden(box, z, trotzdem) {
+  /** Schließt den Entwurf-Dialog, in dem box liegt, und öffnet „Kontakt erfassen“ mit „Geschrieben“ und dem Kanal. */
+  function gesendetEintragen(box, z, kanal) {
+    var ueber = box.closest ? box.closest('.dlg-ueber') : null, x = ueber && ueber.querySelector('.dlg-x');
+    if (x) x.click();
+    var frisch = (S.alle || []).filter(function (a) { return a.id === String(z.id); })[0] || z;   // aktueller Stand (stand/Konfliktschutz)
+    dlgKontakt(frisch, { ergebnis: 'geschrieben', kanal: kanal }).catch(EG.fehler);
+  }
+  async function entwurfLaden(box, z) {
     var r;
-    try { r = await api('entwurf', { id: z.id, trotzdem: !!trotzdem }); }
-    catch (err) { box.replaceChildren(EG.banner(err.message, 'fehler')); return; }
-    if (r.nachfass_bereits && !r.whatsapp) {
-      box.replaceChildren(
-        EG.banner(r.hinweis || 'Es wurde schon nachgefasst.', 'fehler'),
-        h('button', { type: 'button', class: 'btn btn-ghost', text: 'Trotzdem Entwurf zeigen', onclick: function () { box.replaceChildren(h('p', { class: 'muted', text: 'Entwurf wird erstellt …' })); entwurfLaden(box, z, true); } }));
-      return;
-    }
-    var wa = h('textarea', { id: 'ld-e-wa', style: 'min-height:160px', value: r.whatsapp.text });
-    var betr = h('input', { type: 'text', id: 'ld-e-betr', value: r.email.betreff, style: 'margin-bottom:8px' });
-    var mail = h('textarea', { id: 'ld-e-mail', style: 'min-height:200px', value: r.email.text });
-    var waLink = h('a', { class: 'btn btn-primary btn-block', target: '_blank', rel: 'noopener', text: 'In WhatsApp öffnen' });
-    var mailLink = h('a', { class: 'btn btn-primary btn-block', text: 'Mail-Entwurf öffnen' });
+    try {
+      r = await api('entwurf', { id: z.id });
+      // Älteres Backend kennt noch die Sperre („schon nachgefasst“): einmal mit „trotzdem“ nachfragen, damit der Entwurf kommt
+      if (r.nachfass_bereits && !r.whatsapp) r = await api('entwurf', { id: z.id, trotzdem: true });
+    } catch (err) { box.replaceChildren(EG.banner(err.message, 'fehler')); return; }
+    var wa = null, mail = null, betr = null, waLink = null, mailLink = null;
+    var nr = r.whatsapp && r.whatsapp.nummer ? r.whatsapp.nummer : '', an = r.email && r.email.an ? r.email.an : '';
+    var offline = !!r.fahrzeug && r.fahrzeug.online === false;
     function links() {
-      waLink.href = 'https://wa.me/' + (r.whatsapp.nummer || '') + '?text=' + encodeURIComponent(wa.value);
-      mailLink.href = 'mailto:' + encodeURIComponent(r.email.an || '') + '?subject=' + encodeURIComponent(betr.value) + '&body=' + encodeURIComponent(mail.value);
+      if (waLink) waLink.href = 'https://wa.me/' + nr + '?text=' + encodeURIComponent(wa.value);
+      if (mailLink) mailLink.href = 'mailto:' + encodeURIComponent(an) + '?subject=' + encodeURIComponent(betr.value) + '&body=' + encodeURIComponent(mail.value);
     }
-    [wa, betr, mail].forEach(function (el) { el.addEventListener('input', links); });
+    var teile = [];
+    // Hinweise vom Server; die Meldung „nicht mehr online“ steht schon im eigenen Banner darunter
+    (r.hinweise || []).forEach(function (t) { if (!(offline && /nicht mehr online/i.test(String(t)))) teile.push(EG.banner(t, 'warn')); });
+    if (offline) teile.push(EG.banner('Das Fahrzeug ist nicht mehr online. Bitte vor dem Schreiben prüfen, ob es verkauft ist.', 'warn'));
+    teile.push(h('p', { class: 'feld-hinweis', style: 'margin-bottom:10px', text: 'Es wird nichts automatisch gesendet. Du prüfst den Text und sendest selbst. Danach „Gesendet – eintragen“ tippen.' }));
+    if (nr) {
+      wa = h('textarea', { id: 'ld-e-wa', style: 'min-height:160px', value: r.whatsapp.text });
+      waLink = h('a', { class: 'btn btn-primary btn-block', target: '_blank', rel: 'noopener', text: 'In WhatsApp öffnen' });
+      teile.push(EG.feld('WhatsApp', wa), waLink,
+        h('button', { type: 'button', class: 'btn btn-ghost btn-block', style: 'margin-top:8px', text: 'Gesendet – eintragen', onclick: function () { gesendetEintragen(box, z, 'whatsapp'); } }));
+    }
+    if (an) {
+      betr = h('input', { type: 'text', id: 'ld-e-betr', value: r.email.betreff, style: 'margin-bottom:8px' });
+      mail = h('textarea', { id: 'ld-e-mail', style: 'min-height:200px', value: r.email.text });
+      mailLink = h('a', { class: 'btn btn-primary btn-block', text: 'Mail-Entwurf öffnen' });
+      teile.push(h('div', { style: nr ? 'margin-top:18px' : '' }, EG.feld('E-Mail an ' + an, h('div', {}, betr, mail))), mailLink,
+        h('button', { type: 'button', class: 'btn btn-ghost btn-block', style: 'margin-top:8px', text: 'Gesendet – eintragen', onclick: function () { gesendetEintragen(box, z, 'mail'); } }));
+    }
+    if (!nr && !an) teile.push(EG.banner('Es gibt weder eine Handynummer noch eine E-Mail-Adresse. Bitte erst die Kontaktdaten über „Bearbeiten“ ergänzen oder anrufen.', 'info'));
+    [wa, betr, mail].forEach(function (el) { if (el) el.addEventListener('input', links); });
     links();
-    box.replaceChildren(
-      (r.hinweise || []).map(function (t) { return EG.banner(t, 'fehler'); }),
-      h('p', { class: 'feld-hinweis', style: 'margin-bottom:10px', text: 'Es wird nichts automatisch gesendet. Du prüfst den Text und sendest selbst.' }),
-      EG.feld('WhatsApp', wa),
-      r.whatsapp.nummer ? null : h('p', { class: 'rot-text klein', style: 'margin-bottom:8px', text: 'Keine gültige Handynummer hinterlegt – WhatsApp-Link ohne Empfänger.' }),
-      waLink,
-      h('div', { style: 'margin-top:18px' }, EG.feld('E-Mail an ' + (r.email.an || '(keine Adresse)'), h('div', {}, betr, mail))),
-      mailLink);
+    box.replaceChildren.apply(box, teile);
   }
 
   /* ====================================================================
@@ -1587,6 +1713,8 @@
   /** pushInfo(text, istFehler) setzt eine Meldung; pushInfo() zeichnet den Standardzustand. */
   function pushInfo(text, fehler) {
     if (text !== undefined) S.pushMsg = text ? { text: text, fehler: !!fehler } : null;
+    var pb = document.getElementById('ld-b-push');
+    if (pb) pb.classList.toggle('ld-m-aus', !!(S.me && S.me.push_abos > 0));   // nur am Handy: schon angemeldet → kein Knopf
     var el = document.getElementById('ld-push-info'); if (!el) return;
     el.replaceChildren();
     if (S.pushMsg) { el.appendChild(EG.banner(S.pushMsg.text, S.pushMsg.fehler ? 'fehler' : 'ok')); return; }
@@ -1700,7 +1828,7 @@
   });
 
   /* ====================================================================
-     DEMO: zwölf erfundene Anfragen, nur im Speicher
+     DEMO: siebzehn erfundene Anfragen, nur im Speicher
      ==================================================================== */
   var D = null;
   // Auswahlwerte wie in der echten Lead Liste; Kürzel sind erfunden (M3 gilt als ausgeschieden = nicht zugeteilt)
@@ -1709,28 +1837,47 @@
     field_3: ['1 neu', '2 Kontakt', '3 Kontakt', '4. Kontakt', '5 Termin vereinbart', '6 Verkauft', '7 nicht gekauft', 'Angebot versendet'],
     field_4: ['Showroom', 'Website', 'mobile.de', 'AutoScout24', 'Telefon'],
     field_5: ['Telefon', 'E-Mail', 'WhatsApp', 'Formular', 'Vor Ort'],
-    field_19: ['kauft später', 'zu teuer', 'wo anders gekauft', 'keine Rückmeldung', 'sonstige Gründe']
+    field_19: ['kauft später', 'zu teuer', 'wo anders gekauft', 'keine Rückmeldung', 'sonstige Gründe', 'Händler/Export', 'Fahrzeug verkauft', 'Finanzierung abgelehnt', 'Inzahlungnahme', 'Lieferzeit']   // alte Werte bleiben (Altbestand), die App blendet „keine Rückmeldung“ und „kauft später“ aus
   };
   var DEMO_AKTIV = ['M1', 'M2'];
   var DEMO_FZG = {
     '900001': { hersteller: 'Hyundai', modell: 'Tucson 1.6 T-GDI Demo', typ: 'Demo' },
     '900002': { hersteller: 'Kia', modell: 'Sportage 1.6 Demo', typ: 'Demo' },
     '900003': { hersteller: 'Nissan', modell: 'Qashqai 1.3 Demo', typ: 'Demo' },
-    '900004': { hersteller: 'Opel', modell: 'Mokka Demo Edition', typ: 'Demo' }
+    '900004': { hersteller: 'Opel', modell: 'Mokka Demo Edition', typ: 'Demo' },
+    '900005': { hersteller: 'Hyundai', modell: 'i20 Demo Line', typ: 'Demo' }   // nicht mehr online (siehe DEMO_OFFLINE)
   };
+  var DEMO_OFFLINE = { '900005': true };
   /** Alle Felder einer Anfrage mit leeren Vorgaben, so wie leads_liste sie liefert. */
   function demoStandard(t) {
     return { id: '', name: '', vorname: '', verkaeufer: '', status: DEMO_AUSWAHL.field_3[0], herkunft: 'Website', ueber: 'Formular', email: '', telefon: '', hersteller: '', modell: '', typ: '', fahrzeugnr: '', interne_nr: '', grund: '', notiz: '',
       anfrage: t, anfrage_iso: '', geaendert: '', wiedervorlage: '', inzahlungnahme: false, finanzierung: false, anlagen: false, sp_url: '',
-      letzter_kontakt: '', letzter_kontakt_zeit: '', besprochen: '', naechster_schritt: '', termin_am: '', erste_reaktion: '', nicht_erreicht_folge: 0 };
+      letzter_kontakt: '', letzter_kontakt_zeit: '', besprochen: '', naechster_schritt: '', termin_am: '', erste_reaktion: '', nicht_erreicht_folge: 0,
+      nachfass_anzahl: 0, nachfass_beginn: '', nachfass_naechster: null, reaktion_min: null };
   }
-  /** Zwölf erfundene Anfragen, jede zeigt eine andere Anzeige: neu, überfällig, heute, Alt, Termin, dritter Versuch, Anlage, nicht zugeteilt … */
+  /** Siebzehn erfundene Anfragen, jede zeigt eine andere Anzeige: neu, überfällig, heute, Alt, Termin, dritter Versuch, Anlage, nicht zugeteilt … */
   /** Fortlaufender Zeitstempel für „geaendert“ (jede Änderung gibt einen neuen). */
   var demoTick = 0;
   function demoStempel() { demoTick++; return new Date(Date.now() + demoTick).toISOString(); }
   /** Demo: Konfliktschutz wie im Backend – weicht stand ab, kommt HTTP 409 {fehler:'konflikt', text}. */
   function demoStandPruefen(z, stand) {
     if (stand && z.geaendert && stand !== z.geaendert) { var e = new Error(KONFLIKT_TEXT); e.status = 409; e.konflikt = true; throw e; }
+  }
+  /** Demo: nächster Nachfass-Termin wie im Backend: kleinster Schritt aus 3/7/14/30/60/90 mit Beginn + n > heute, Sonntag → Montag; keiner übrig → '' (ruhend). Feiertage kennt die Demo nicht. */
+  function demoNaechster(beginn, heute) {
+    var schritte = [3, 7, 14, 30, 60, 90];
+    for (var i = 0; i < schritte.length; i++) {
+      var d = ymdPlus(beginn, schritte[i]);
+      if (new Date(d + 'T12:00:00Z').getUTCDay() === 0) d = ymdPlus(d, 1);
+      if (d > heute) return d;
+    }
+    return '';
+  }
+  function demoNachfassFeld(z, heute) { return demoNaechster(z.nachfass_anzahl > 0 && z.nachfass_beginn ? z.nachfass_beginn : heute, heute); }
+  /** Demo: Handynummer (deutsch 15x/16x/17x) oder ausländisch → WhatsApp-Nummer, deutsches Festnetz → '' */
+  function waMobil(tel) {
+    var n = waNummer(tel);
+    return n && (n.indexOf('49') !== 0 || /^49(15|16|17)/.test(n)) ? n : '';
   }
   function demoStart() {
     if (D) return;
@@ -1739,6 +1886,7 @@
       var r = Object.assign(demoStandard(t), { id: String(id) }, DEMO_FZG[o.fahrzeugnr] || {}, o);
       if (!r.anfrage_iso) r.anfrage_iso = r.anfrage + 'T06:30:00Z';   // 07:30 bzw. 08:30 Uhr Berliner Zeit
       r.geaendert = demoStempel();
+      if (r.nachfass_naechster === null) r.nachfass_naechster = demoNachfassFeld(r, t);
       return r;
     };
     var T = function (n) { return ymdPlus(t, n); };
@@ -1748,15 +1896,15 @@
       // neu seit gestern, mit Finanzierung
       mk(9002, { name: 'Mustermann', vorname: 'Max', herkunft: 'AutoScout24', ueber: 'WhatsApp', telefon: '0171 0000002', fahrzeugnr: '900002', anfrage: T(-1), wiedervorlage: T(0), finanzierung: true, notiz: 'Fragt nach Probefahrt am Wochenende (Demo).' }),
       // heute fällig, mit Kontakt
-      mk(9003, { name: 'Beispiel', vorname: 'Berta', verkaeufer: 'M1', status: '2 Kontakt', herkunft: 'Website', ueber: 'Formular', email: 'berta.beispiel@beispiel.example', telefon: '0711 0000003', fahrzeugnr: '900003', interne_nr: '9103', anfrage: T(-4), wiedervorlage: T(0), finanzierung: true,
+      mk(9003, { name: 'Beispiel', vorname: 'Berta', verkaeufer: 'M1', status: '2 Kontakt', herkunft: 'Website', ueber: 'Formular', email: 'berta.beispiel@beispiel.example', telefon: '0711 0000003', fahrzeugnr: '900003', interne_nr: '9103', anfrage: T(-4), wiedervorlage: T(0), finanzierung: true, reaktion_min: 42,
         letzter_kontakt: T(-2), letzter_kontakt_zeit: '10:30', erste_reaktion: T(-4) + 'T09:12', besprochen: 'will sich die Finanzierung ansehen', naechster_schritt: 'Anrufen',
         notiz: EG.fmtDatum(T(-2)) + ' - M1: Kunde erreicht\n- will sich die Finanzierung ansehen\n- Weiter: Anrufen\n\n' + EG.fmtDatum(T(-4)) + ' - M1: Anfrage Website per Formular' }),
       // überfällig, zwei Mal nicht erreicht: der nächste Versuch wäre der dritte
-      mk(9004, { name: 'Probe', vorname: 'Paul', verkaeufer: 'M2', status: '3 Kontakt', herkunft: 'Telefon', ueber: 'Telefon', telefon: '0711 0000004', fahrzeugnr: '900004', anfrage: T(-10), wiedervorlage: T(-3), nicht_erreicht_folge: 2,
+      mk(9004, { name: 'Probe', vorname: 'Paul', verkaeufer: 'M2', status: '3 Kontakt', herkunft: 'Telefon', ueber: 'Telefon', telefon: '0711 0000004', fahrzeugnr: '900004', anfrage: T(-10), wiedervorlage: T(-3), nicht_erreicht_folge: 2, reaktion_min: 95,
         letzter_kontakt: T(-4), letzter_kontakt_zeit: '15:20', erste_reaktion: T(-10) + 'T10:05', besprochen: 'nicht erreicht: Mailbox', naechster_schritt: 'Anrufen',
         notiz: EG.fmtDatum(T(-4)) + ' - M2: nicht erreicht\n- Mailbox\n\n' + EG.fmtDatum(T(-7)) + ' - M2: nicht erreicht' }),
       // Termin vereinbart
-      mk(9005, { name: 'Testfrau', vorname: 'Tina', verkaeufer: 'M1', status: '5 Termin vereinbart', herkunft: 'Showroom', ueber: 'Vor Ort', email: 'tina.testfrau@beispiel.example', telefon: '0171 0000005', fahrzeugnr: '900001', anfrage: T(-6), wiedervorlage: T(2), inzahlungnahme: true,
+      mk(9005, { name: 'Testfrau', vorname: 'Tina', verkaeufer: 'M1', status: '5 Termin vereinbart', herkunft: 'Showroom', ueber: 'Vor Ort', email: 'tina.testfrau@beispiel.example', telefon: '0171 0000005', fahrzeugnr: '900001', anfrage: T(-6), wiedervorlage: T(2), inzahlungnahme: true, reaktion_min: 180,
         letzter_kontakt: T(-1), letzter_kontakt_zeit: '16:45', erste_reaktion: T(-6) + 'T11:00', termin_am: T(2) + 'T14:00', besprochen: 'Probefahrt und Übergabe besprochen', naechster_schritt: 'Termin',
         notiz: EG.fmtDatum(T(-1)) + ' - M1: Termin vereinbart\n- Termin: ' + EG.fmtDatum(T(2)) + ' 14:00 Uhr\n- Weiter: Termin' }),
       // Alt: nächster Kontakt vor mehr als 30 Tagen, nie Kontakt gehabt
@@ -1766,6 +1914,7 @@
         letzter_kontakt: T(-9), letzter_kontakt_zeit: '09:50', besprochen: 'wartet auf Rückruf des Partners', naechster_schritt: 'Wartet auf Kunde' }),
       // Angebot versendet, langer Text
       mk(9008, { name: 'Langtext', vorname: 'Dora', verkaeufer: 'M1', status: 'Angebot versendet', herkunft: 'Website', ueber: 'Formular', email: 'dora.langtext@beispiel.example', telefon: '0711 0000008', fahrzeugnr: '900004', anfrage: T(-12), wiedervorlage: T(4), finanzierung: true,
+        reaktion_min: 25, nachfass_anzahl: 1, nachfass_beginn: T(-1),
         letzter_kontakt: T(-1), letzter_kontakt_zeit: '11:15', besprochen: 'Angebot per Mail geschickt, Kundin vergleicht noch mit einem zweiten Händler, möchte die Winterräder dazu und fragt nach der Lieferzeit für die Anhängerkupplung', naechster_schritt: 'Angebot' }),
       // abgeschlossen
       mk(9009, { name: 'Erledigt', vorname: 'Emil', verkaeufer: 'M2', status: '7 nicht gekauft', grund: 'zu teuer', herkunft: 'AutoScout24', ueber: 'E-Mail', telefon: '0711 0000009', fahrzeugnr: '900001', anfrage: T(-20), wiedervorlage: T(-14),
@@ -1777,7 +1926,26 @@
         letzter_kontakt: T(-13), letzter_kontakt_zeit: '08:40', besprochen: 'will sich melden', naechster_schritt: 'Mail' }),
       // heute fällig, älter
       mk(9012, { name: 'Heutig', vorname: 'Hans', verkaeufer: 'M1', status: '4. Kontakt', herkunft: 'Showroom', ueber: 'Vor Ort', telefon: '0711 0000012', fahrzeugnr: '900003', anfrage: T(-20), wiedervorlage: T(0),
-        letzter_kontakt: T(-3), letzter_kontakt_zeit: '17:05', besprochen: 'Preis passt, Finanzierung offen', naechster_schritt: 'WhatsApp' })
+        letzter_kontakt: T(-3), letzter_kontakt_zeit: '17:05', besprochen: 'Preis passt, Finanzierung offen', naechster_schritt: 'WhatsApp' }),
+      // Nachfass-Serie Nr. 2: einmal geschrieben (Mail), heute fällig; der Vorschlag (Tag 7) kommt aus nachfass_naechster
+      mk(9013, { name: 'Serienmuster', vorname: 'Sven', verkaeufer: 'M1', status: '2 Kontakt', herkunft: 'mobile.de', ueber: 'E-Mail', email: 'sven.serienmuster@beispiel.example', telefon: '0171 0000013', fahrzeugnr: '900001', anfrage: T(-3), wiedervorlage: T(0),
+        letzter_kontakt: T(-3), letzter_kontakt_zeit: '12:10', erste_reaktion: T(-3) + 'T12:10', reaktion_min: 60, besprochen: 'Mail geschrieben, wartet auf Antwort', naechster_schritt: 'Wartet auf Kunde',
+        nachfass_anzahl: 1, nachfass_beginn: T(-3),
+        notiz: EG.fmtDatum(T(-3)) + ' - M1: geschrieben, wartet auf Antwort\n- Kanal: Mail\n- Mail geschrieben, wartet auf Antwort\n- Weiter: Wartet auf Kunde\n- Nächster Kontakt: ' + EG.fmtDatum(T(0)) }),
+      // ruhend: sechs Nachfass-Schritte durch, kein nächster Kontakt, bleibt offen
+      mk(9014, { name: 'Ruhemuster', vorname: 'Rita', verkaeufer: 'M2', status: '2 Kontakt', herkunft: 'AutoScout24', ueber: 'WhatsApp', telefon: '0172 0000014', email: 'rita.ruhemuster@beispiel.example', fahrzeugnr: '900002', anfrage: T(-110),
+        letzter_kontakt: T(-20), letzter_kontakt_zeit: '14:30', reaktion_min: 400, besprochen: 'WhatsApp geschrieben, wartet auf Antwort', naechster_schritt: 'Ruhend',
+        nachfass_anzahl: 6, nachfass_beginn: T(-100),
+        notiz: EG.fmtDatum(T(-20)) + ' - M2: geschrieben, wartet auf Antwort\n- Kanal: WhatsApp\n- Ruhend: kein Nachfassen mehr von uns aus' }),
+      // Fahrzeug nicht mehr online (Hinweis im Nachfass-Dialog)
+      mk(9015, { name: 'Offlinemuster', vorname: 'Olaf', verkaeufer: 'M1', status: '2 Kontakt', herkunft: 'Website', ueber: 'Formular', email: 'olaf.offlinemuster@beispiel.example', telefon: '0160 0000015', fahrzeugnr: '900005', anfrage: T(-5), wiedervorlage: T(1),
+        letzter_kontakt: T(-5), letzter_kontakt_zeit: '09:20', reaktion_min: 55, besprochen: 'will Probefahrt', naechster_schritt: 'Anrufen' }),
+      // nur Mail, keine Telefonnummer (im Nachfass-Dialog kein WhatsApp)
+      mk(9016, { name: 'Nurmail', vorname: 'Nina', verkaeufer: 'M2', status: '2 Kontakt', herkunft: 'Website', ueber: 'E-Mail', email: 'nina.nurmail@beispiel.example', fahrzeugnr: '900003', anfrage: T(-2), wiedervorlage: T(1), reaktion_min: 20,
+        letzter_kontakt: T(-2), letzter_kontakt_zeit: '10:00', besprochen: 'Rückfragen per Mail', naechster_schritt: 'Mail' }),
+      // verkauft (zählt im Ranking bei „Verkauft“)
+      mk(9017, { name: 'Gekauft', vorname: 'Gisela', verkaeufer: 'M1', status: '6 Verkauft', herkunft: 'Showroom', ueber: 'Vor Ort', telefon: '0711 0000017', fahrzeugnr: '900004', anfrage: T(-9), wiedervorlage: T(-2), reaktion_min: 15,
+        letzter_kontakt: T(-2), letzter_kontakt_zeit: '16:00', besprochen: 'Kaufvertrag unterschrieben', naechster_schritt: '' })
     ] };
   }
   /** Nur Demo: neue Anfrage simulieren, um das Pop-up zu zeigen. */
@@ -1837,6 +2005,7 @@
       }
       case 'demo_neu': {
         var dn = Object.assign(demoStandard(t), { id: String(D.next++), name: 'Neukunde', vorname: 'Nora', herkunft: 'AutoScout24', ueber: 'E-Mail', telefon: '0711 0000099', hersteller: 'Kia', modell: 'Sportage 1.6 Demo', fahrzeugnr: '900002', notiz: 'Demo: gerade eingegangen.', anfrage_iso: t + 'T08:30:00Z', wiedervorlage: ymdPlus(t, 1) });
+        dn.nachfass_naechster = demoNachfassFeld(dn, t);
         D.leads.push(dn);
         return { id: dn.id };
       }
@@ -1844,8 +2013,13 @@
         // Verhalten wie im Vertrag zur Aktion „kontakt“ (Backend), hier nur im Speicher
         var z = finde(b.id), e = b.ergebnis;
         demoStandPruefen(z, b.stand);
-        var text = { erreicht: 'Kunde erreicht', termin: 'Termin vereinbart', angebot: 'Angebot geschickt', nicht_erreicht: 'nicht erreicht', kein_interesse: 'kein Interesse' }[e];
+        var text = { erreicht: 'Kunde erreicht', termin: 'Termin vereinbart', angebot: 'Angebot geschickt', geschrieben: 'geschrieben, wartet auf Antwort', nicht_erreicht: 'nicht erreicht', kein_interesse: 'kein Interesse' }[e];
         if (!text) throw new Error('unbekanntes Ergebnis');
+        if (b.kanal !== undefined && b.kanal !== '' && e === 'geschrieben' && b.kanal !== 'mail' && b.kanal !== 'whatsapp') throw new Error('Kanal ungültig');
+        var kanalText = e === 'geschrieben' && b.kanal === 'mail' ? 'Mail' : (e === 'geschrieben' && b.kanal === 'whatsapp' ? 'WhatsApp' : '');
+        var ruhend = b.ruhend === true;
+        if (ruhend && ['erreicht', 'nicht_erreicht', 'geschrieben', 'angebot'].indexOf(e) < 0) throw new Error('„Ruhend“ gibt es hier nicht.');
+        if (ruhend && b.wiedervorlage) throw new Error('„Ruhend“ und ein Datum passen nicht zusammen.');
         var jetzt = jetztBerlin(), terminText = '', mitTermin = false;
         if (e === 'termin') {
           if (b.termin_am) {
@@ -1855,11 +2029,16 @@
           } else if (String(b.termin || '').trim()) terminText = 'Termin: ' + b.termin;   // altes Dashboard: Freitext
           else throw new Error('Termin fehlt');
         }
-        if (e === 'kein_interesse' && (!b.grund || DEMO_AUSWAHL.field_19.indexOf(b.grund) < 0)) throw new Error('Grund fehlt oder unbekannt');
+        if (e === 'kein_interesse') {
+          if (!b.grund || DEMO_AUSWAHL.field_19.indexOf(b.grund) < 0) throw new Error('Grund fehlt oder unbekannt');
+          if (b.grund === 'keine Rückmeldung' || b.grund === 'kauft später') throw new Error('„' + b.grund + '“ ist kein Abschluss mehr. Bitte „Geschrieben, warte auf Antwort“ wählen und ein Datum setzen.');
+          if (b.grund === 'sonstige Gründe' && !String(b.notiz || '').trim()) throw new Error('Bei „sonstige Gründe“ bitte kurz schreiben, warum.');
+        }
         var wv = b.wiedervorlage;
         if (e !== 'kein_interesse' && wv && (!/^\d{4}-\d{2}-\d{2}$/.test(wv) || wv < t)) throw new Error('Wiedervorlage ungültig');
         // Status
         if (e === 'erreicht') { var neuStatus = demoStufeNach(z.status); if (neuStatus) z.status = neuStatus; }
+        else if (e === 'geschrieben') { if (!z.status || /^\s*1/.test(z.status)) z.status = DEMO_AUSWAHL.field_3[1]; }   // leer oder 1 → „2 Kontakt“, sonst unverändert
         else if (e === 'termin') z.status = DEMO_AUSWAHL.field_3[4];
         else if (e === 'angebot') { if (!/^\s*5/.test(z.status)) z.status = DEMO_AUSWAHL.field_3[7]; }   // ein Status 5 bleibt stehen
         else if (e === 'kein_interesse') { z.status = DEMO_AUSWAHL.field_3[6]; z.grund = b.grund; }
@@ -1867,15 +2046,26 @@
         var notizText = String(b.notiz || '').trim();
         z.letzter_kontakt = t; z.letzter_kontakt_zeit = jetzt.slice(11);
         if (!z.erste_reaktion) z.erste_reaktion = jetzt;
-        z.besprochen = (e === 'nicht_erreicht' && notizText ? 'nicht erreicht: ' + notizText : (notizText || text)).slice(0, 1500);
-        if (b.schritt !== undefined) z.naechster_schritt = e === 'kein_interesse' ? '' : String(b.schritt || '').slice(0, 255);   // fehlt „schritt“ (altes Dashboard): nicht anfassen
+        var besp = e === 'nicht_erreicht' && notizText ? 'nicht erreicht: ' + notizText
+          : (notizText || (e === 'geschrieben' ? (kanalText ? kanalText + ' geschrieben, wartet auf Antwort' : text) : text));
+        z.besprochen = besp.slice(0, 1500);
+        if (ruhend) z.naechster_schritt = 'Ruhend';
+        else if (e === 'geschrieben' && b.schritt !== undefined && !String(b.schritt || '').trim()) z.naechster_schritt = 'Wartet auf Kunde';
+        else if (b.schritt !== undefined) z.naechster_schritt = e === 'kein_interesse' ? '' : String(b.schritt || '').slice(0, 255);   // fehlt „schritt“ (altes Dashboard): nicht anfassen
+        // Nachfass-Serie: nur schriftliche Kontakte zählen, „nicht erreicht“ ändert nichts, alles andere beendet die Serie
+        var vorschlagAlt = z.nachfass_naechster;
+        if (e === 'geschrieben' || e === 'angebot') {
+          if (z.nachfass_anzahl > 0 && z.nachfass_beginn) z.nachfass_anzahl++; else { z.nachfass_anzahl = 1; z.nachfass_beginn = t; }
+        } else if (e !== 'nicht_erreicht') { z.nachfass_anzahl = 0; z.nachfass_beginn = ''; }
         if (mitTermin) { z.termin_am = b.termin_am; z.wiedervorlage = b.termin_am.slice(0, 10); }
-        else if (e === 'kein_interesse') z.termin_am = '';
-        else z.wiedervorlage = wv || EG.plusWerktage(t, e === 'nicht_erreicht' ? 1 : 2);
+        else if (e === 'kein_interesse') { z.termin_am = ''; }
+        else if (ruhend) z.wiedervorlage = '';
+        else z.wiedervorlage = wv || ((e === 'geschrieben' || e === 'angebot') ? (vorschlagAlt || '') : EG.plusWerktage(t, e === 'nicht_erreicht' ? 1 : 2));
+        z.nachfass_naechster = demoNachfassFeld(z, t);
         z.nicht_erreicht_folge = e === 'nicht_erreicht' ? (z.nicht_erreicht_folge || 0) + 1 : 0;
         if (b.uebernehmen === true) z.verkaeufer = kuerzel;
-        var nb = block(text, [terminText, e === 'kein_interesse' ? 'Grund: ' + b.grund : ''].concat(notizText.split(/\r?\n/).map(function (x) { return x.trim(); }),
-          [b.schritt ? 'Weiter: ' + b.schritt : '', e !== 'kein_interesse' && z.wiedervorlage ? 'Nächster Kontakt: ' + EG.fmtDatum(z.wiedervorlage) : '']));
+        var nb = block(text, [kanalText ? 'Kanal: ' + kanalText : '', terminText, e === 'kein_interesse' ? 'Grund: ' + b.grund : ''].concat(notizText.split(/\r?\n/).map(function (x) { return x.trim(); }),
+          [ruhend ? 'Ruhend: kein Nachfassen mehr von uns aus' : (b.schritt ? 'Weiter: ' + b.schritt : ''), e !== 'kein_interesse' && z.wiedervorlage ? 'Nächster Kontakt: ' + EG.fmtDatum(z.wiedervorlage) : '']));
         z.notiz = nb + (z.notiz ? '\n\n' + z.notiz : '');
         z.geaendert = demoStempel();
         return { trocken: false, id: z.id, gespeichert: ['demo'], lead: Object.assign({}, z) };
@@ -1897,19 +2087,21 @@
         var f = nr ? DEMO_FZG[nr] : null;
         var neu = Object.assign(demoStandard(t), { id: String(D.next++), name: String(b.name).trim(), vorname: String(b.vorname || '').trim(), verkaeufer: kuerzel, herkunft: b.herkunft, ueber: b.ueber,
           email: mail, telefon: String(b.telefon || '').trim(), hersteller: f ? f.hersteller : '', modell: f ? f.modell : '', typ: f ? f.typ : '', fahrzeugnr: nr, notiz: nb2, anfrage_iso: t + 'T08:30:00Z', wiedervorlage: ymdPlus(t, 1) });
+        neu.nachfass_naechster = demoNachfassFeld(neu, t);
         D.leads.push(neu);
         return { trocken: false, dublette: false, id: neu.id, weitere_zum_fahrzeug: weitere, hinweis: nr && !f ? 'fahrzeug_nicht_in_masterliste' : undefined };
       }
       case 'entwurf': {
+        // seit Paket A ohne Sperre: der Entwurf kommt immer; WhatsApp-Nummer nur bei Handy/Ausland; Fahrzeug online ja/nein/unbekannt
         var l = finde(b.id), hinweise = [];
-        if (/^\s*[67]/.test(l.status)) hinweise.push('Lead ist auf Verkauft/nicht gekauft – kein Nachfassen von sich aus.');
-        var bereits = /nachfass/i.test(l.notiz);
-        if (bereits && b.trotzdem !== true) return { nachfass_bereits: true, hinweis: 'In der Notiz steht schon ein Nachfassen. Es wird höchstens einmal nachgefasst – Entscheidung liegt beim Verkäufer.', hinweise: hinweise };
         var fz = [l.hersteller, l.modell].filter(Boolean).join(' ') || 'Fahrzeug', nrt = l.fahrzeugnr ? ' (Nr. ' + l.fahrzeugnr + ')' : '';
+        var online = /^\d{6}$/.test(String(l.fahrzeugnr || '')) ? !DEMO_OFFLINE[l.fahrzeugnr] : null;
+        if (/^\s*[67]/.test(l.status)) hinweise.push('Anfrage ist abgeschlossen (verkauft oder nicht gekauft).');
+        if (online === false) hinweise.push('Das Fahrzeug ist nicht mehr online. Bitte vor dem Schreiben prüfen, ob es verkauft ist.');
         var anrede = ('Guten Tag ' + vollerName(l)).trim();
         return {
-          nachfass_bereits: bereits, hinweise: hinweise, gesendet: false,
-          whatsapp: { text: anrede + ',\n\nkurze Rückmeldung von mir zum ' + fz + nrt + '. Ist das Thema noch aktuell?\n\nViele Grüße,\n' + EG.nutzerName() + ', Autohaus Stieber (Demo)', nummer: waNummer(l.telefon) },
+          nachfass_bereits: false, hinweise: hinweise, gesendet: false, fahrzeug: { nr: l.fahrzeugnr || '', online: online },
+          whatsapp: { text: anrede + ',\n\nkurze Rückmeldung von mir zum ' + fz + nrt + '. Ist das Thema noch aktuell?\n\nViele Grüße,\n' + EG.nutzerName() + ', Autohaus Stieber (Demo)', nummer: waMobil(l.telefon) },
           email: { an: l.email, betreff: 'Ihre Anfrage zum ' + fz + nrt, text: anrede + ',\n\nich melde mich noch einmal zu Ihrer Anfrage zum ' + fz + nrt + '. Ist das Thema für Sie noch aktuell?\n\nFreundliche Grüße\n' + EG.nutzerName() + '\nAutohaus Stieber (Demo)' }
         };
       }
