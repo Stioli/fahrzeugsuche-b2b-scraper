@@ -1,4 +1,13 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.5, Stand 02.12.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.6, Stand 02.12.2026
+   2.6: Paket WÜ „WhatsApp-Anfrage erfassen“: neuer Knopf neben „+ Neue Anfrage“. Der Verkäufer fügt den kopierten WhatsApp-Chat ein, „Lesen“ (leads_api
+   whatsapp_lesen, schreibt nichts) liest Name, Telefon, Fahrzeug-Nr. und Kundentext, jedes Feld mit Kennzeichen erkannt / bitte prüfen / fehlt und änderbar;
+   Hinweis bei doppelter Anfrage (gleiches Fahrzeug + Telefon in 30 Tagen) mit Sprung zur vorhandenen Anfrage; „Anfrage anlegen“ (whatsapp_anlegen, über = WhatsApp).
+   Braucht die neue leads_api; ältere Version: verständliche Fehlermeldung (unbekannte Aktion). Fremdtext nur per value/textContent.
+   Nachbesserung: „Wer ist der Kunde?“ (auch bei einem einzigen Absender), ganzer bereinigter Chat im Verlauf („Kunde:“/„Autohaus:“), Warnung bei gleicher Telefonnummer
+   ohne Fahrzeug-Nr. („Trotzdem neu anlegen“), „veraltet“ nach Änderung des Chats, Schutz beim Schließen, Demo-Leser aus dem echten Leser erzeugt.
+   Nach der Abschlussprüfung: Zeitstempel in allen gängigen Formen (sonst „Format nicht erkannt“ mit Häkchen „alle Felder von Hand geprüft“), Wechsel bei „Wer ist der Kunde?“
+   überschreibt von dir geänderte Felder nicht mehr („von dir geändert“, Knopf „Neu aus dem Chat füllen“), bei gleicher Telefonnummer ohne Fahrzeug-Nr. ist „Text dort ergänzen“
+   der Hauptknopf, Tastatur bei „Eingaben verwerfen?“ (Fokus auf „Weiter bearbeiten“), „Dieser Chat steht schon in der Anfrage“ bei wiederholtem Anlegen.
    2.5: Paket H, Stufe 1 „Kontakt-Übersicht“: an jeder geöffneten Anfrage eine Kopfzeile (letzter Kontakt mit Datum, Kanal, Ergebnis, Kürzel, „seit x Tagen“,
    „n Nachrichten ohne Antwort“) und ein aufklappbarer Zeitstrahl aller Kontakte, neueste oben, ganz unten die ursprüngliche Anfrage. Die Einträge liefert leads_liste
    (kontakte, kontakte_weggelassen, letzter_kontakt_eintrag, letzter_kontakt_datum, tage_seit_kontakt, ohne_antwort). Fehlt das (ältere Function), bleibt der Verlauf als Text. Fremdtext nur per textContent.
@@ -19,7 +28,7 @@
    Neue Anfrage, Nachfass-Entwurf, Push-Benachrichtigung, „Verkaufsakte anlegen“ bei Status 5 (Termin vereinbart).
    Die Gesamtliste kommt von der Edge Function leads_liste (nur lesend), alles andere von leads_api
    (Rollenprüfung verkauf/admin in beiden) mit denselben Aktionen und Nutzdaten wie im Dashboard:
-     me · faellig · lead · kontakt · neu · entwurf · push_abo · push_test · vapid_init
+     me · faellig · lead · kontakt · neu · whatsapp_lesen · whatsapp_anlegen · entwurf · push_abo · push_test · vapid_init
    und lead_antwort_ki (Paket K: Status und Antwortentwurf von Claude; Name, Mail und Telefon des Kunden gehen nie an Claude).
    Baut auf window.EG aus eingang-core.js auf (EG.h, EG.dialog, EG.onTab …).
    Diese Datei enthält KEINE Schlüssel, Listen-IDs oder Kundendaten. Es wird nie automatisch gesendet:
@@ -233,7 +242,7 @@
        Aktualisieren, Benachrichtigungen, Test-Pop-up, Push-Hinweis, Ranking und „Filter nach Feldern“ darunter. Das Ranking wird zu Karten (kein Seitwärtsrollen). */
     + '@media (max-width:899px){.ld-root{display:flex;flex-direction:column}.ld-root > *{min-width:0}'
     +   '.ld-leiste{display:contents}'
-    +   '.ld-leiste-oben{display:flex;gap:8px;order:1;margin:0 0 12px}.ld-leiste-oben .btn{flex:1 1 100%}'
+    +   '.ld-leiste-oben{display:flex;flex-wrap:wrap;gap:8px;order:1;margin:0 0 12px}.ld-leiste-oben .btn{flex:1 1 100%}'
     +   '.ld-suche{order:2}.ld-schnellleiste{order:3}.ld-zaehler{order:4}.ld-tabelle,.ld-sammel{order:5}'
     +   '.ld-leiste-unten{display:flex;flex-wrap:wrap;gap:8px;order:6;margin:4px 0 12px}'
     +   '.ld-pushinfo{order:7}.ld-rank{order:8}.ld-feldfilter{order:9}'
@@ -250,6 +259,14 @@
     +   '.ld-rank td:nth-child(2){grid-column:1 / -1;display:block;text-align:left;font-size:15px;margin-bottom:2px}'
     +   '.ld-rank td:nth-child(2)::before{content:none}'
     +   '.ld-rank tr.platz1 td{background:transparent}.ld-rank tr.platz1{background:var(--gold-bg);border-radius:10px}}'
+    /* Version 2.6 (Paket WÜ): WhatsApp-Dialog */
+    + '.ld-w-zeile{display:grid;grid-template-columns:1fr 1fr;gap:8px}.ld-w-marke{text-transform:none;letter-spacing:0;font-size:13px;padding:1px 9px;margin-left:4px;vertical-align:middle}'
+    + '.ld-w-hilfe{margin:0 0 10px}.ld-w-lesen{margin:-4px 0 12px}.ld-w-demo{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.ld-w-demo .btn{min-height:40px;padding:6px 12px;font-size:14px}'
+    + '.ld-w-zu-lang{color:var(--rot-text);font-weight:700}.ld-w-form{border-top:1px solid var(--border);padding-top:12px}'
+    + '.ld-w-veraltet{opacity:.55}.ld-w-treffer{list-style:none;margin:8px 0;padding:0}.ld-w-treffer li{margin:0 0 10px;padding:8px 0;border-top:1px solid var(--border)}.ld-w-treffer-knoepfe{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}'
+    + '.ld-w-treffer-knoepfe .btn,.ld-w-kand{min-height:40px;padding:6px 12px;font-size:14px}.ld-w-kand{margin:2px 6px 2px 0}'
+    + '.ld-w-fmt{margin:8px 0}.ld-w-fmt label{display:flex;gap:8px;align-items:flex-start;font-weight:600}.ld-w-fmt input{margin-top:3px}.ld-w-neu{margin:0 0 8px}.ld-w-neu .btn{min-height:40px;padding:6px 12px;font-size:14px}'
+    + '@media (max-width:520px){.ld-w-zeile{grid-template-columns:1fr}.ld-w-lesen .btn{width:100%}}'
     + '@media (max-width:420px){.ld-radio label{padding:8px 10px;font-size:14px}.ld-aktion .btn{flex:1 1 100%}.ld-leiste .btn{flex:1 1 100%}}';
   function css() {
     if (document.getElementById('ld-css')) return;
@@ -1326,7 +1343,9 @@
       leiste.push(ak);
     }
     out.push(h('div', { class: 'ld-leiste' },
-      h('div', { class: 'ld-leiste-oben' }, h('button', { type: 'button', class: 'btn btn-primary', text: '+ Neue Anfrage', onclick: dlgNeu })),
+      h('div', { class: 'ld-leiste-oben' },
+        h('button', { type: 'button', class: 'btn btn-primary', text: '+ Neue Anfrage', onclick: dlgNeu }),
+        h('button', { type: 'button', class: 'btn btn-ghost', id: 'ld-b-wa', text: 'WhatsApp-Anfrage erfassen', onclick: function () { dlgWhatsapp().catch(EG.fehler); } })),
       h('div', { class: 'ld-leiste-unten' }, leiste)));
     out.push(h('div', { id: 'ld-push-info', class: 'ld-pushinfo' }));
 
@@ -1756,6 +1775,335 @@
   }
 
   /* ====================================================================
+     Paket WÜ: WhatsApp-Anfrage erfassen
+     Der Verkäufer fügt den kopierten Chat ein, „Lesen“ (leads_api whatsapp_lesen, schreibt nichts) füllt Name, Telefon, Fahrzeug-Nr. und Text vor,
+     jedes Feld mit Kennzeichen erkannt / bitte prüfen / fehlt. Gibt es nur einen Absender oder mehrere mögliche Kunden, muss der Verkäufer zuerst wählen,
+     wer der Kunde ist („Wer ist der Kunde?“). Erst „Anfrage anlegen“ (whatsapp_anlegen) schreibt. Doppelte Anfragen: mit Fahrzeug-Nr. gleiches Fahrzeug und
+     gleiche Telefonnummer in 30 Tagen (der Text wird dort ergänzt); ohne Fahrzeug-Nr. eine Warnung mit den Anfragen gleicher Telefonnummer
+     (zur Anfrage springen, Text dort ergänzen oder trotzdem neu anlegen). Fremdtext (Chat, Namen) nur per value/textContent.
+     ==================================================================== */
+  var WA_MAX = 8000;
+  var WA_MARKE = { sicher: ['erkannt', 'gruen'], unsicher: ['bitte prüfen', 'gold'], fehlt: ['fehlt', 'rot'], hand: ['von dir geändert', 'grau'], alt: ['veraltet', 'grau'] };
+  async function dlgWhatsapp() {
+    var A = S.me.auswahl || {}, herkListe = A.field_4 || [];
+    var text = h('textarea', { id: 'ld-w-text', rows: 7, autocomplete: 'off', placeholder: 'Hier den kopierten WhatsApp-Chat einfügen …', 'aria-describedby': 'ld-w-zahl' });
+    var zahl = h('div', { id: 'ld-w-zahl', class: 'feld-hinweis', 'aria-live': 'polite' });
+    var lesenKnopf = h('button', { type: 'button', class: 'btn btn-primary', id: 'ld-w-lesen', text: 'Lesen' });
+    var meld = h('div', { 'aria-live': 'polite' });
+    var absSel = h('select', { id: 'ld-w-abs' });
+    var absFeld = EG.feld('Wer ist der Kunde?', absSel, 'Wähle den Kunden aus (oder, wer von euch das Autohaus ist). Erst dann kann die Anfrage angelegt werden.'); absFeld.hidden = true;
+    var vor = h('input', { type: 'text', id: 'ld-w-vor', autocomplete: 'off', 'aria-label': 'Vorname', placeholder: 'Vorname' });
+    var nach = h('input', { type: 'text', id: 'ld-w-nach', autocomplete: 'off', 'aria-label': 'Nachname', placeholder: 'Nachname *' });
+    var tel = h('input', { type: 'text', id: 'ld-w-tel', inputMode: 'tel', autocomplete: 'off' });
+    var nr = h('input', { type: 'text', id: 'ld-w-nr', inputMode: 'numeric', autocomplete: 'off' });
+    var herk = h('select', { id: 'ld-w-herk' }, herkListe.map(function (v) { return h('option', { value: v, text: v }); }));
+    herk.value = herkListe.indexOf('sonstige') >= 0 ? 'sonstige' : (herkListe[0] || '');
+    var kt = h('textarea', { id: 'ld-w-kt', rows: 5, autocomplete: 'off' });
+    var datumEl = h('p', { class: 'ld-zeile muted' });
+    var hinweisBox = h('div', {});
+    var veraltetBox = h('div', { 'aria-live': 'polite' });
+    var dubBox = h('div', { 'aria-live': 'polite' });
+    var marken = {}, fertig = false, angelegt = null, springen = null, prim = null, zu = null, ueber = null;
+    var st = { gelesen: false, erkannt: null, dub: null, treffer: [], seq: 0, veraltet: false, sendet: false, erzwungen: false, bearbeitet: false, hand: {} };
+    // Format nicht erkannt: der Verkäufer muss bestätigen, dass er alle Felder von Hand geprüft hat (sonst lehnt der Server das Anlegen ab)
+    var fmtCb = h('input', { type: 'checkbox', id: 'ld-w-fmt' });
+    var fmtBox = h('div', { class: 'ld-w-fmt' }, h('label', { for: 'ld-w-fmt' }, fmtCb, ' Ich habe alle Felder von Hand geprüft.')); fmtBox.hidden = true;
+    var neuFuellen = h('button', { type: 'button', class: 'btn btn-ghost', id: 'ld-w-neu', text: 'Neu aus dem Chat füllen' }); neuFuellen.hidden = true;
+
+    function markeSetzen(key, art) {
+      var m = marken[key], d = WA_MARKE[art] || WA_MARKE.fehlt;
+      m.className = 'pill ld-w-marke ' + d[1]; m.textContent = d[0];
+    }
+    function feldMarke(key, label, ctrl) {
+      var m = h('span', { class: 'pill ld-w-marke' }); marken[key] = m;
+      return h('div', { class: 'feld' }, h('label', { for: ctrl.id || (ctrl.firstChild && ctrl.firstChild.id) }, label, ' ', m), ctrl);
+    }
+    function handMarke(key, felder) {
+      felder.forEach(function (f) { f.addEventListener('input', function () {
+        st.bearbeitet = true; st.hand[key] = true; neuFuellen.hidden = !st.gelesen;
+        markeSetzen(key, felder.some(function (g) { return g.value.trim(); }) ? 'hand' : 'fehlt');
+      }); });
+    }
+    var nameFeld = feldMarke('name', 'Name *', h('div', { class: 'ld-w-zeile' }, vor, nach));
+    nameFeld.querySelector('label').setAttribute('for', 'ld-w-nach');
+    var telHinweis = h('div', { class: 'feld-hinweis' }), telFeld = feldMarke('telefon', 'Telefon *', tel); telFeld.appendChild(telHinweis);
+    var nrHinweis = h('div', { class: 'feld-hinweis' }), nrFeld = feldMarke('fahrzeugnr', 'Fahrzeug-Nr. (6-stellig)', nr); nrFeld.appendChild(nrHinweis);
+    var ktFeld = feldMarke('text', 'Chat für den Verlauf *', kt);
+    handMarke('name', [vor, nach]); handMarke('telefon', [tel]); handMarke('fahrzeugnr', [nr]); handMarke('text', [kt]);
+    var form = h('div', { class: 'ld-w-form' }, absFeld, h('div', { class: 'ld-w-neu' }, neuFuellen), nameFeld, telFeld, nrFeld, EG.feld('Herkunft', herk), ktFeld, datumEl, hinweisBox, fmtBox, dubBox);
+    form.hidden = true;
+    herk.addEventListener('change', function () { st.bearbeitet = true; });
+
+    function zaehlerZeigen() {
+      var n = text.value.length;
+      zahl.textContent = n > WA_MAX ? 'Der Text ist zu lang (' + n + ' von ' + WA_MAX + ' Zeichen). Bitte nur den Anfang des Chats einfügen.' : (n ? n + ' von ' + WA_MAX + ' Zeichen' : '');
+      zahl.classList.toggle('ld-w-zu-lang', n > WA_MAX);
+    }
+    // Chat geändert: die gelesenen Felder sind veraltet, „Anfrage anlegen“ verlangt erneutes Lesen
+    text.addEventListener('input', function () {
+      zaehlerZeigen();
+      if (st.gelesen && !st.veraltet) {
+        st.veraltet = true;
+        form.classList.add('ld-w-veraltet');
+        Object.keys(marken).forEach(function (k) { markeSetzen(k, 'alt'); });
+        veraltetBox.replaceChildren(EG.banner('Der Chat wurde geändert. Bitte noch einmal „Lesen“ drücken, bevor du die Anfrage anlegst.', 'warn'));
+      }
+    });
+    function formLeeren() {
+      st.gelesen = false; st.erkannt = null; st.veraltet = false; st.dub = null; st.treffer = []; st.bearbeitet = false; st.hand = {};
+      fmtCb.checked = false; fmtBox.hidden = true; neuFuellen.hidden = true;
+      [vor, nach, tel, nr, kt].forEach(function (f) { f.value = ''; });
+      form.hidden = true; form.classList.remove('ld-w-veraltet'); absFeld.hidden = true; absSel.replaceChildren();
+      dubBox.replaceChildren(); hinweisBox.replaceChildren(); veraltetBox.replaceChildren(); telHinweis.replaceChildren(); nrHinweis.replaceChildren(); datumEl.textContent = '';
+      herk.value = herkListe.indexOf('sonstige') >= 0 ? 'sonstige' : (herkListe[0] || '');
+      primTexte();
+    }
+
+    function primTexte() {
+      if (!prim) return;
+      prim.textContent = fertig ? 'Fertig' : (st.dub || st.treffer.length ? 'Text dort ergänzen' : 'Anfrage anlegen');
+      prim.disabled = !st.gelesen && !fertig;
+    }
+    function trefferZeile(t) {
+      var wer = [t.vorname, t.name].filter(Boolean).join(' ') || 'Kunde';
+      var fz = [t.hersteller, t.modell].filter(Boolean).join(' ') || (t.fahrzeugnr ? 'Nr. ' + t.fahrzeugnr : 'ohne Fahrzeug');
+      return wer + ' · ' + fz + ' · ' + (t.status || '') + (t.anfrage ? ' · angefragt am ' + EG.fmtDatum(t.anfrage) : '');
+    }
+    function dubAnzeigen(d) {
+      dubBox.replaceChildren(); st.dub = null; st.treffer = [];
+      if (d && d.gefunden && d.vorhanden) {
+        var v = d.vorhanden; st.dub = v;
+        dubBox.appendChild(EG.banner([h('strong', { text: 'Doppelte Anfrage erkannt. ' }),
+          'Zu diesem Fahrzeug gibt es schon eine Anfrage dieses Kunden (' + trefferZeile(v) + '). Beim Anlegen wird der Text dort ergänzt, es entsteht keine zweite Anfrage.',
+          h('div', { style: 'margin-top:8px' }, h('button', { type: 'button', class: 'btn btn-ghost', text: 'Zur vorhandenen Anfrage', onclick: function () { schliessen(v.id); } }))], 'warn'));
+      } else if (d && d.telefon_treffer && d.telefon_treffer.length) {
+        st.treffer = d.telefon_treffer;
+        var liste = h('ul', { class: 'ld-w-treffer' });
+        d.telefon_treffer.forEach(function (t) {
+          liste.appendChild(h('li', {}, h('div', { text: trefferZeile(t) }),
+            h('div', { class: 'ld-w-treffer-knoepfe' },
+              h('button', { type: 'button', class: 'btn btn-ghost', text: 'Zur vorhandenen Anfrage', onclick: function () { schliessen(t.id); } }),
+              h('button', { type: 'button', class: 'btn btn-ghost', text: 'Text dort ergänzen', onclick: function () { senden({ ergaenzen_id: t.id }, true); } }))));
+        });
+        dubBox.appendChild(EG.banner([h('strong', { text: 'Von diesem Kunden gibt es schon eine Anfrage. ' }),
+          'Gleiche Telefonnummer in den letzten 30 Tagen, aber ohne Fahrzeug-Nr. kann nicht sicher gesagt werden, ob es dieselbe Anfrage ist. Prüfe die Anfrage(n) und wähle:', liste,
+          h('p', { class: 'ld-zeile', text: 'Hauptknopf unten: den Text bei der neuesten Anfrage ergänzen (' + trefferZeile(d.telefon_treffer[0]) + '). Ist es eine neue Anfrage, wähle „Trotzdem neu anlegen“.' }),
+          h('div', { style: 'margin-top:8px' }, h('button', { type: 'button', class: 'btn btn-ghost', id: 'ld-w-trotzdem', text: 'Trotzdem neu anlegen', onclick: function () { senden({ trotzdem_neu: true }, true); } }))], 'warn'));
+      } else if (d && d.geprueft === false && d.grund) {
+        dubBox.appendChild(h('p', { class: 'ld-zeile muted', text: 'Keine Prüfung auf doppelte Anfragen: ' + d.grund }));
+      } else if (d && d.geprueft) {
+        dubBox.appendChild(h('p', { class: 'ld-zeile muted', text: 'Keine doppelte Anfrage gefunden.' + (d.weitere_zum_fahrzeug ? ' ' + d.weitere_zum_fahrzeug + ' weitere Anfrage(n) zu diesem Fahrzeug in den letzten 30 Tagen.' : '') }));
+      }
+      primTexte();
+    }
+    function wahlWert() {
+      var v = absSel.value || '';
+      return { kunde: v.slice(0, 2) === 'k|' ? v.slice(2) : undefined, eigener: v.slice(0, 2) === 'e|' ? v.slice(2) : undefined };
+    }
+    function lesenAufruf(extra) {
+      var t = text.value;
+      if (!t.trim()) return Promise.reject(new Error('Bitte zuerst den kopierten WhatsApp-Chat einfügen.'));
+      if (t.length > WA_MAX) return Promise.reject(new Error('Der Text ist zu lang (mehr als ' + WA_MAX + ' Zeichen). Bitte nur den Anfang des Chats einfügen, in dem der Kunde seine Anfrage stellt.'));
+      var w = wahlWert();
+      return api('whatsapp_lesen', Object.assign({ text: t, kunde_absender: w.kunde, eigener_absender: w.eigener }, extra || {}));
+    }
+    function kandidaten(box, liste, ziel, dubNeuNach) {
+      box.replaceChildren();
+      if (!liste || !liste.length) return;
+      box.appendChild(document.createTextNode('Zur Auswahl: '));
+      liste.forEach(function (k) {
+        box.appendChild(h('button', { type: 'button', class: 'btn btn-ghost ld-w-kand', text: k, onclick: function () {
+          ziel.value = k; ziel.dispatchEvent(new Event('input')); st.bearbeitet = true; if (dubNeuNach) dubNeu();
+        } }));
+      });
+    }
+    /** ueberschreiben = true: alles neu aus dem Chat füllen. false (Wechsel bei „Wer ist der Kunde?“): von dir geänderte Felder behalten ihren Wert und bekommen den Hinweis „von dir geändert“. */
+    function fuellen(r, ueberschreiben) {
+      var e = r.erkannt; st.erkannt = e; st.gelesen = true; st.veraltet = false;
+      form.classList.remove('ld-w-veraltet'); veraltetBox.replaceChildren();
+      // Solange die Auswahl offen ist, zeigt kein Feld „erkannt“ (auch wenn ein älterer Server etwas anderes meldet)
+      var sich = function (x) { return e.auswahl_noetig && x === 'sicher' ? 'unsicher' : x; };
+      var setze = function (key, felder, werte, art) {
+        if (!ueberschreiben && st.hand[key]) { markeSetzen(key, 'hand'); return; }
+        felder.forEach(function (f, i) { f.value = werte[i]; }); st.hand[key] = false; markeSetzen(key, sich(art));
+      };
+      setze('name', [vor, nach], [e.vorname || '', e.nachname || ''], e.sicherheit.name); setze('telefon', [tel], [e.telefon || ''], e.sicherheit.telefon);
+      setze('fahrzeugnr', [nr], [e.fahrzeugnr || ''], e.sicherheit.fahrzeugnr); setze('text', [kt], [e.chat_text || ''], e.sicherheit.text);
+      st.bearbeitet = Object.keys(st.hand).some(function (k) { return st.hand[k]; });
+      neuFuellen.hidden = !st.bearbeitet;
+      fmtBox.hidden = !e.kopf_unerkannt; if (!e.kopf_unerkannt) fmtCb.checked = false;
+      kandidaten(telHinweis, e.telefon_kandidaten, tel, true);
+      nrHinweis.replaceChildren();
+      if (e.fahrzeugnr_kandidaten && e.fahrzeugnr_kandidaten.length) {
+        nrHinweis.appendChild(document.createTextNode('Mehrere Nummern gefunden. '));
+        var b2 = h('span', {}); nrHinweis.appendChild(b2); kandidaten(b2, e.fahrzeugnr_kandidaten, nr, true);
+      }
+      datumEl.textContent = e.datum ? 'Erste Nachricht des Kunden: ' + EG.fmtDatum(e.datum) + (e.uhrzeit ? ', ' + e.uhrzeit + ' Uhr' : '') : 'Datum der ersten Nachricht nicht erkannt. Die Anfrage bekommt das heutige Datum.';
+      hinweisBox.replaceChildren();
+      (e.hinweise || []).forEach(function (t) {
+        hinweisBox.appendChild(e.kopf_unerkannt && t.indexOf('Format des Chats wurde nicht erkannt') >= 0 ? EG.banner(t, 'warn') : h('p', { class: 'ld-zeile', text: t }));
+      });
+      if (e.autohaus_antworten) hinweisBox.appendChild(h('p', { class: 'ld-zeile', text: 'Im Chat stehen schon Antworten von uns. Bitte nach dem Anlegen „Kontakt erfassen“, damit Zählung und Wiedervorlage stimmen.' }));
+      if (e.chat_gekuerzt) hinweisBox.appendChild(h('p', { class: 'ld-zeile', text: 'Chat gekürzt: Anfang und neueste Nachrichten bleiben, die Mitte ist durch „[… gekürzt …]“ ersetzt (höchstens 4.000 Zeichen im Verlauf).' }));
+      // Wer ist der Kunde? Bei einem einzigen Absender, nur eigenen Absendern oder mehreren möglichen Kunden muss gewählt werden
+      var abs = e.absender || [], gewaehlt = absSel.value;
+      if (abs.length >= 1 && (abs.length >= 2 || e.auswahl_noetig || gewaehlt)) {
+        absSel.replaceChildren(h('option', { value: '', text: 'Bitte wählen …' }));
+        abs.forEach(function (a) {
+          absSel.appendChild(h('option', { value: 'k|' + a.name, text: a.name + ' ist der Kunde' }));
+          absSel.appendChild(h('option', { value: 'e|' + a.name, text: a.name + ' bin ich / ist das Autohaus' }));
+        });
+        var vorgabe = '';
+        if (gewaehlt && Array.prototype.some.call(absSel.options, function (o) { return o.value === gewaehlt; })) vorgabe = gewaehlt;
+        else if (!e.auswahl_noetig) { var k = abs.filter(function (a) { return a.kunde; })[0]; if (k) vorgabe = 'k|' + k.name; }
+        absSel.value = vorgabe;
+        absFeld.hidden = false;
+      } else { absFeld.hidden = true; absSel.replaceChildren(); }
+      st.wahlOffen = !!e.auswahl_noetig;
+      form.hidden = false;
+      dubAnzeigen(r.dublette);
+    }
+    async function lesen(ueberschreiben) {
+      ueberschreiben = ueberschreiben !== false;
+      meld.replaceChildren();
+      if (!text.value.trim()) { formLeeren(); meld.appendChild(EG.banner('Bitte zuerst den kopierten WhatsApp-Chat einfügen.', 'fehler')); text.focus(); return; }
+      lesenKnopf.disabled = true;
+      try { fuellen(await lesenAufruf(), ueberschreiben); }
+      catch (err) { meld.appendChild(EG.banner(err.message, 'fehler')); }
+      lesenKnopf.disabled = false;
+    }
+    lesenKnopf.addEventListener('click', function () { lesen(true); });
+    neuFuellen.addEventListener('click', function () { lesen(true); });
+    text.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); lesen(true); } });
+    absSel.addEventListener('change', function () { if (absSel.value) lesen(false); else st.wahlOffen = true; });
+    // Nummer oder Telefon geändert: nur die Prüfung auf doppelte Anfragen neu machen (die Felder bleiben, wie du sie eingetragen hast)
+    function dubNeu() {
+      if (!st.gelesen || fertig || st.veraltet) return;
+      var n = ++st.seq;
+      lesenAufruf({ fahrzeugnr: nr.value.trim(), telefon: tel.value.trim() }).then(function (r) { if (n === st.seq) dubAnzeigen(r.dublette); })
+        .catch(function (err) { if (n === st.seq) { dubBox.replaceChildren(h('p', { class: 'ld-zeile muted', text: 'Prüfung auf doppelte Anfragen gerade nicht möglich: ' + err.message })); st.dub = null; st.treffer = []; primTexte(); } });
+    }
+    nr.addEventListener('change', dubNeu); tel.addEventListener('change', dubNeu);
+
+    /** Anlegen/Ergänzen. extra: { trotzdem_neu } oder { ergaenzen_id }. Rückgabe true = gespeichert (oder Probelauf angezeigt: false, dann bleibt der Dialog offen). */
+    async function senden(extra, danachSchliessen) {
+      if (fertig || st.sendet) return fertig;
+      var f = pruefenVorSenden(); if (f) { EG.toast(f, 'fehler'); return false; }
+      meld.replaceChildren(); st.sendet = true; prim.disabled = true;
+      var r, e = st.erkannt || {}, w = wahlWert();
+      try {
+        r = await api('whatsapp_anlegen', Object.assign({
+          text: text.value, kunde_absender: w.kunde, eigener_absender: w.eigener, vorname: vor.value, nachname: nach.value, telefon: tel.value, fahrzeugnr: nr.value.trim(),
+          herkunft: herk.value, chat_text: kt.value, format_bestaetigt: !!(st.erkannt && st.erkannt.kopf_unerkannt && fmtCb.checked)
+        }, extra || {}));
+      } catch (err) {
+        st.sendet = false; prim.disabled = false;
+        meld.appendChild(EG.banner(err.message, 'fehler'));
+        if (err.status === 409 && !err.konflikt) lesen(false);
+        else if (err.status === 409) dubNeu();
+        return false;
+      }
+      st.sendet = false; prim.disabled = false;
+      if (r.trocken) {
+        meld.appendChild(h('div', {}, EG.banner(r.meldung || 'Testmodus: Es wurde nichts gespeichert.', 'warn'), vorschauEl(r) || ''));
+        fertig = true; primTexte();
+        return false;
+      }
+      angelegt = r;
+      if (danachSchliessen) { st.erzwungen = true; zu.click(); }
+      return true;
+    }
+    function pruefenVorSenden() {
+      if (!st.gelesen) return 'Bitte zuerst „Lesen“ drücken.';
+      if (st.veraltet) return 'Der Chat wurde geändert. Bitte zuerst erneut „Lesen“ drücken.';
+      if (absFeld.hidden === false && !absSel.value) return 'Bitte zuerst oben auswählen, wer der Kunde ist.';
+      if (!nach.value.trim()) return 'Bitte den Nachnamen eintragen.';
+      if (!tel.value.trim()) return 'Bitte die Telefonnummer eintragen.';
+      if (!kt.value.trim()) return 'Der Chat ist leer.';
+      if (st.erkannt && st.erkannt.kopf_unerkannt && !fmtCb.checked) return 'Das Format des Chats wurde nicht erkannt. Bitte alle Felder prüfen und das Häkchen „Ich habe alle Felder von Hand geprüft“ setzen.';
+      return '';
+    }
+    function schliessen(springeZu) { springen = springeZu || null; st.erzwungen = true; if (zu) zu.click(); }
+
+    // Schließen schützen: während des Speicherns nicht, mit ungespeicherten Eingaben erst nach Rückfrage (Escape, Klick daneben, ×, „Schließen“)
+    var fragtGerade = false;
+    function meinDialogOben() { var alle = document.querySelectorAll('.dlg-ueber'); return !!ueber && alle.length && alle[alle.length - 1] === ueber; }
+    function ungespeichert() { return !fertig && !angelegt && (text.value.trim() !== '' || st.bearbeitet); }
+    async function schliessenPruefen(ev) {
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      if (st.sendet || fragtGerade) return;
+      if (ungespeichert()) {
+        fragtGerade = true;
+        var vorher = document.activeElement;
+        var frage = EG.bestaetigen('Deine Eingaben sind noch nicht gespeichert. Eingaben verwerfen?', { titel: 'Eingaben verwerfen?', ja: 'Verwerfen', nein: 'Weiter bearbeiten', gefahr: true });
+        // Tastatur (nur hier, ohne Änderung am gemeinsamen Dialog): Fokus auf „Weiter bearbeiten“, „Verwerfen“ per Tab erreichbar, Tab bleibt im Dialog, Escape = weiter bearbeiten (macht EG.dialog selbst)
+        var alle = document.querySelectorAll('.dlg-ueber'), frageUeber = alle[alle.length - 1];
+        var weiter = frageUeber && frageUeber !== ueber ? frageUeber.querySelector('.dlg-fuss .btn-ghost') : null;
+        if (weiter) {
+          weiter.focus();
+          frageUeber.addEventListener('keydown', function (ke) {
+            if (ke.key !== 'Tab') return;
+            var fok = Array.prototype.slice.call(frageUeber.querySelectorAll('button')).filter(function (b) { return !b.disabled; });
+            if (!fok.length) return;
+            var i = fok.indexOf(document.activeElement);
+            if (ke.shiftKey && i <= 0) { ke.preventDefault(); fok[fok.length - 1].focus(); } else if (!ke.shiftKey && (i < 0 || i === fok.length - 1)) { ke.preventDefault(); fok[0].focus(); }
+          });
+        }
+        var ja = await frage;
+        fragtGerade = false;
+        if (!ja) { if (vorher && vorher.focus && document.contains(vorher)) { try { vorher.focus(); } catch (fe) { /* egal */ } } return; }
+      }
+      st.erzwungen = true; if (zu) zu.click();
+    }
+    function tasteWacht(ev) { if (ev.key === 'Escape' && meinDialogOben() && !st.erzwungen) schliessenPruefen(ev); }
+    function mausWacht(ev) { if (!st.erzwungen && ueber && ev.target === ueber && meinDialogOben()) schliessenPruefen(ev); }
+    function klickWacht(ev) {
+      var t = ev.target && ev.target.closest ? ev.target.closest('.dlg-x, .dlg-fuss .btn-ghost') : null;
+      if (!t || st.erzwungen || !ueber || !ueber.contains(t) || !meinDialogOben()) return;
+      if (t === zu || t.classList.contains('dlg-x')) schliessenPruefen(ev);
+    }
+    document.addEventListener('keydown', tasteWacht, true);
+    document.addEventListener('mousedown', mausWacht, true);
+    document.addEventListener('click', klickWacht, true);
+
+    var kopfHilfe = h('p', { class: 'muted ld-w-hilfe', text: 'Kopiere den Chat aus WhatsApp (Nachricht lange drücken, „Kopieren“, oder den Chat exportieren), füge ihn hier ein und drücke „Lesen“. Du siehst danach, was erkannt wurde, und kannst alles ändern, bevor etwas gespeichert wird.' });
+    var demoKopf = EG.demo ? h('p', { class: 'muted ld-w-hilfe', text: 'Demo-Leser: ein Nachbau des echten Chat-Lesers, der nur in diesem Fenster läuft. Mit den Beispielen unten kannst du es ausprobieren.' }) : null;
+    var demoKnoepfe = EG.demo ? h('div', { class: 'ld-w-demo' }, DEMO_WA_BEISPIELE.map(function (b) {
+      return h('button', { type: 'button', class: 'btn btn-ghost', text: b.titel, onclick: function () { text.value = b.text; text.dispatchEvent(new Event('input')); text.focus(); } });
+    })) : null;
+
+    var p = EG.dialog({
+      titel: 'WhatsApp-Anfrage erfassen', breit: true,
+      inhalt: h('div', {}, kopfHilfe, demoKopf, demoKnoepfe, EG.feld('Chat aus WhatsApp', text), zahl,
+        h('div', { class: 'ld-w-lesen' }, lesenKnopf), meld, veraltetBox, form),
+      knoepfe: [
+        { text: 'Schließen', art: 'ghost', wert: null },
+        {
+          text: 'Anfrage anlegen', art: 'primary', wert: 'ok',
+          aktion: async function () {
+            if (fertig) return true;
+            var f = pruefenVorSenden(); if (f) return f;
+            return await senden(st.treffer.length && !st.dub ? { ergaenzen_id: st.treffer[0].id } : {}, false);
+          }
+        }
+      ]
+    });
+    prim = primaerKnopf(); prim.disabled = true;
+    ueber = prim.closest('.dlg-ueber');
+    zu = prim.parentNode.querySelector('.btn-ghost');
+    await p;
+    document.removeEventListener('keydown', tasteWacht, true);
+    document.removeEventListener('mousedown', mausWacht, true);
+    document.removeEventListener('click', klickWacht, true);
+    if (springen) { oeffneLead(springen); return; }
+    if (angelegt) {
+      EG.toast(angelegt.meldung || (angelegt.dublette ? 'Doppelte Anfrage: Text in der vorhandenen Anfrage ergänzt' : 'WhatsApp-Anfrage angelegt'), 'ok');
+      S.offenId = String(angelegt.id);
+      laden(false);
+    }
+  }
+
+  /* ====================================================================
      Anfrage bearbeiten (Edge Function leads_bearbeiten; nur geänderte Felder werden gesendet)
      ==================================================================== */
   /** [Schlüssel, Beschriftung, Art]. Art: field_N = Auswahl vom Server, datum = Datum, zeit = Datum und Uhrzeit, janein = Ja/Nein (Werte ja/nein). */
@@ -2113,7 +2461,7 @@
   var DEMO_AUSWAHL = {
     field_2: ['M1', 'M2', 'M3', 'sonstige'],
     field_3: ['1 neu', '2 Kontakt', '3 Kontakt', '4. Kontakt', '5 Termin vereinbart', '6 Verkauft', '7 nicht gekauft', 'Angebot versendet'],
-    field_4: ['Showroom', 'Website', 'mobile.de', 'AutoScout24', 'Telefon'],
+    field_4: ['Showroom', 'Website', 'mobile.de', 'AutoScout24', 'Telefon', 'sonstige'],
     field_5: ['Telefon', 'E-Mail', 'WhatsApp', 'Formular', 'Vor Ort'],
     field_19: ['kauft später', 'zu teuer', 'wo anders gekauft', 'keine Rückmeldung', 'sonstige Gründe', 'Händler/Export', 'Fahrzeug verkauft', 'Finanzierung abgelehnt', 'Inzahlungnahme', 'Lieferzeit']   // alte Werte bleiben (Altbestand), die App blendet „keine Rückmeldung“ und „kauft später“ aus
   };
@@ -2369,6 +2717,648 @@
     if (/rabatt|nachlass/i.test(st)) hin.push('Der Entwurf spricht von Rabatt/Nachlass/Verhandlung. Ein Nachlass darf weder zugesagt noch angedeutet werden (nur der Chef entscheidet).');
     return { entwurf: e, hinweise: hin, rueckfragen: st ? [] : ['Soll ich dem Kunden einen konkreten Termin nennen? Sag mir in den Stichworten, welche Tage frei sind.'], modell: 'demo', verbrauch: { eingabe: 0, ausgabe: 0 }, gesendet: false };
   }
+/* WUE-LESER-START (erzeugt aus _shared/lead_telefon.ts und _shared/lead_whatsapp.ts, nicht von Hand ändern) */
+var WA_LESER = (function () {
+// lead_telefon.ts - Rufnummern- und Namenserkennung (aus lead_parser.ts herausgeloest, Paket WUE; Verhalten unveraendert).
+// Reines TypeScript ohne Netz. Von lead_parser.ts (Mails) und lead_whatsapp.ts (eingefuegter WhatsApp-Chat) genutzt.
+
+function nameTeilen(voll        )                   {
+  voll = (voll || "").replace(/\s+/g, " ").replace(/^[ .,;]+|[ .,;]+$/g, "");
+  if (!voll) return ["", ""];
+  const teile = voll.split(" ");
+  if (teile.length === 1) return ["", teile[0]]; // nur ein Wort -> Nachname/Title
+  return [teile.slice(0, -1).join(" "), teile[teile.length - 1]];
+}
+
+// Eigene bzw. Portal-Rufnummern, die nie die Kundennummer sind (Footer der Portale).
+const FREMDE_NUMMERN = ["81097500"]; // mobile.de Kundenservice
+
+// Paket A2: "+" mit jeder Laendervorwahl (nicht direkt hinter Buchstabe/Ziffer/_ und nicht in URLs: / = ? & # %), Vorwahl beginnt mit 1-9;
+// "0..." wie bisher. Folgt dem Treffer direkt ".<Ziffer>" oder ":<Ziffer>" (Datum/Uhrzeit), gehoert der letzte Ziffernblock dazu und wird abgeschnitten.
+const TEL_TREFFER = /((?<![\p{L}\p{N}_/=?&#%])\(?\+[1-9][\d /()-]{7,}|(?<![\p{L}\p{N}_+])0\d[\d /()-]{7,})/gu;
+
+function klammernBereinigen(s        )         {
+  const n = (c        ) => s.split(c).length - 1;
+  while (s.endsWith(")") && n(")") > n("(")) s = s.slice(0, -1).trimEnd();
+  while (s.startsWith("(") && n("(") > n(")")) s = s.slice(1).trimStart();
+  return s;
+}
+
+function kundentelefon(txt        )         {
+  for (const m of txt.matchAll(TEL_TREFFER)) {
+    let t = m[1];
+    const rest = txt.slice((m.index ?? 0) + t.length);
+    if (/^[.:]\d/.test(rest)) {
+      const kurz = t.replace(/[\s/-]+\d+$/, "");
+      if (kurz.replace(/\D/g, "").length >= 9) t = kurz; // nur kuerzen, wenn noch eine Nummer uebrig bleibt
+    }
+    t = klammernBereinigen(t.trim());
+    const ziffern = t.replace(/\D/g, "");
+    if (ziffern.length < 9 || ziffern.length > 15) continue;
+    if (FREMDE_NUMMERN.some((f) => ziffern.endsWith(f))) continue;
+    if (/^\(?\+/.test(t)) {
+      // +1 (Nordamerika) hat immer 11 Ziffern
+      if (ziffern.startsWith("1") && ziffern.length !== 11) continue;
+    }
+    return t;
+  }
+  return "";
+}
+
+// lead_whatsapp.ts (Paket WUE) - liest einen eingefuegten WhatsApp-Chat (oder losen Text) und liefert Name, Telefonnummer, Fahrzeugnummer,
+// Datum und Kundentext mit je einem Kennzeichen "sicher" / "unsicher" / "fehlt".
+//
+// Reines TypeScript ohne Netz, ohne Speicher (laeuft in Deno und Node). Nichts wird geraten: was nicht eindeutig ist, bleibt leer oder "unsicher".
+// "sicher" gibt es nur, wenn der Wert zweifelsfrei dem Kunden gehoert: Name/Telefon nur, wenn der Kunde als Absender feststeht (zwei Absender, einer davon
+// eigen, oder vom Verkaeufer bestaetigt); Telefon im Text nur nach einer Besitzangabe des Kunden ("meine Nummer", "mein Handy", "erreichbar unter" ...).
+// Telefon- und Namenserkennung kommen aus lead_telefon.ts (dieselbe wie bei den Mail-Anfragen), keine zweite Logik.
+// Alle regulaeren Ausdruecke sind linear (begrenzte Zeichenklassen, keine verschachtelten Wiederholungen); die Eingabe ist hart auf WA_MAX Zeichen begrenzt.
+// Supabase-Bundler: in Regex-Literalen kein Zeilenumbruch und kein U+2028/U+2029 (nur als \u-Escape).
+
+
+                                                         
+                                                                                               
+                     
+                                                                    
+                 
+                                                                                        
+                   
+                                                                                                   
+                    
+  
+                          
+                                                                                           
+                         
+                         
+                                                                                                                                                
+                          
+                  
+                   
+                  
+                                                                                                                                                       
+                               
+                     
+                                                                               
+                                  
+                                                               
+                
+                  
+                                                                                        
+                       
+                         
+                                                                                                                                                                    
+               
+                                                                                                                                                                                          
+                    
+                                                                                                               
+                         
+                                                                                                 
+                              
+                                                                                                                     
+                     
+                                                                
+                    
+                                                                                                      
+                          
+  
+
+const WA_MAX = 8000;
+/** Obergrenze fuer den Chat im Verlauf. */
+const CHAT_MAX = 4000;
+const CHAT_KUERZUNG = "[… gekürzt …]";
+const CHAT_START = /^(?:\d{2}\.\d{2}\.\d{4}(?: \d{2}:\d{2})? )?(?:Kunde|Autohaus|Unbekannt|Absender \d{1,2}): /;
+/**
+ * Kuerzt einen Chat-Text (Nachrichten wie von whatsappLesen erzeugt) auf hoechstens max Zeichen, ohne still abzuschneiden:
+ * Anfang (bis zur ersten Kundennachricht) und Ende (neueste Nachrichten) bleiben, die Mitte wird durch CHAT_KUERZUNG ersetzt.
+ */
+function chatKuerzen(text        , max         = CHAT_MAX)                                      {
+  if (text.length <= max) return { text, gekuerzt: false };
+  const msgs           = [];
+  for (const z of text.split("\n")) { if (!msgs.length || CHAT_START.test(z)) msgs.push(z); else msgs[msgs.length - 1] += "\n" + z; }
+  const budget = max - CHAT_KUERZUNG.length - 2;
+  const ersteK = msgs.findIndex((m) => /^(?:\d{2}\.\d{2}\.\d{4}(?: \d{2}:\d{2})? )?(?:Kunde|Absender \d{1,2}): /.test(m));
+  const nKopf = ersteK < 0 ? 1 : ersteK + 1;
+  let kopf = msgs.slice(0, nKopf).join("\n");
+  const kopfMax = Math.floor(budget / 3);
+  if (kopf.length > kopfMax) kopf = kopf.slice(0, kopfMax - 1) + "…";
+  let rest = budget - kopf.length - 1;
+  const ende           = [];
+  for (let i = msgs.length - 1; i >= nKopf; i--) {
+    if (msgs[i].length + 1 > rest) {
+      if (!ende.length && rest > 20) ende.unshift("…" + msgs[i].slice(-(rest - 2)));
+      break;
+    }
+    ende.unshift(msgs[i]); rest -= msgs[i].length + 1;
+  }
+  const out = [kopf, CHAT_KUERZUNG, ...ende].join("\n");
+  return { text: out.length > max ? out.slice(0, max - 1) + "…" : out, gekuerzt: true };
+}
+/** Nummern des Autohauses (Festnetz 0711 80 60 94 18, Verkaufs-WhatsApp +49 1575 3575835): Vergleich ueber die letzten 8 Ziffern. */
+const AUTOHAUS_NUMMERN_ENDE8                    = ["80609418", "53575835"];
+
+// ---------------------------------------------------------------------------------------------------------- Bereinigung
+// U+200B-200F, U+202A-202E, U+2060, U+2066-2069, U+00AD (weicher Trennstrich), U+FEFF: unsichtbar, fallen weg
+const STEUER = /[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\u00AD\uFEFF]/g;
+const LEERRAUM = /[\u00A0\u202F\u2007\u2009\u3000\t]/g;
+const ZEILENENDE = /\r\n|[\r\n\u2028\u2029\u0085\u000B\u000C]/;
+
+// ---------------------------------------------------------------------------------------------------------- Kopfzeilen
+// Zeitstempel in allen gaengigen Formen. Aufbau (Struktur) und Deutung (Datum/Uhrzeit eindeutig?) sind getrennt: sieht eine Zeile wie "<Zeit> Name: Text" aus,
+// laesst sich aber nicht eindeutig deuten (z. B. 2/12/26 ohne AM/PM), gilt der Chat als "Format nicht erkannt" (kopf_unerkannt) statt still falsch gelesen zu werden.
+//   iPhone:   [02.12.26, 14:03:12] Name: Text   |  [12/2/26, 2:03:12 PM] Name: Text   |  [2026-12-02 14:03] Name: Text
+//   Web:      [14:03, 02.12.2026] Name: Text
+//   Android:  02.12.26, 14:03 - Name: Text  |  02.12.26, 2:03 PM - Name: Text  |  02.12.2026 um 14:03 - Name: Text  |  2026-12-02 14:03 - Name: Text  |  02.12.2026 Name: Text
+const DATUM_S = String.raw`(?<d>\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[./]\d{1,2}[./]\d{2,4})`;
+const ZEIT_S = String.raw`(?<z>\d{1,2}[:.]\d{2}(?:[:.]\d{2})?)(?:\s{0,2}(?<ap>[AaPp])\.?\s?[Mm]\.?)?`;
+const KOPF_IOS = new RegExp(String.raw`^(?<pre>\[\s{0,2}` + DATUM_S + String.raw`(?:,?\s{1,3}(?:(?:um|at)\s{1,3})?` + ZEIT_S + String.raw`)?\s{0,2}\]\s{0,3})(?<r>.*)$`, "i");
+const KOPF_WEB = new RegExp(String.raw`^(?<pre>\[\s{0,2}` + ZEIT_S + String.raw`,\s{0,3}` + DATUM_S + String.raw`\s{0,2}\]\s{0,3})(?<r>.*)$`, "i");
+const KOPF_AND = new RegExp(String.raw`^(?<pre>` + DATUM_S + String.raw`(?:,?\s{1,3}(?:(?:um|at)\s{1,3})?` + ZEIT_S + String.raw`)?(?:\s{0,3}[-–—]\s{0,3}|\s{1,3}))(?<r>.*)$`, "i");
+
+                                                                              
+                                        
+const z2 = (n        ) => String(n).padStart(2, "0");
+function kopfStruktur(zeile        )                   {
+  if (zeile.length < 8) return null;
+  const kopfTeil = zeile.length > 400 ? zeile.slice(0, 400) : zeile; // der Zeitstempel steht ganz vorn; der Rest der (evtl. sehr langen) Zeile wird nicht durchsucht
+  for (const re of [KOPF_IOS, KOPF_WEB, KOPF_AND]) {
+    const m = re.exec(kopfTeil);
+    if (m && m.groups) return { pre: m.groups.pre, r: zeile.slice(m.groups.pre.length), d: m.groups.d, z: m.groups.z ?? "", ap: m.groups.ap ?? "" };
+  }
+  return null;
+}
+/** Datum und Uhrzeit eindeutig deuten, sonst null. 12/2/26: Monat/Tag nur mit AM/PM oder wenn ein Wert > 12 die Reihenfolge beweist; Punkt = Tag.Monat; ISO = Jahr-Monat-Tag. */
+function kopfDeuten(g           )              {
+  let jahr        , mon        , tag        ;
+  if (/^\d{4}-/.test(g.d)) { [jahr, mon, tag] = g.d.split("-").map(Number); }
+  else {
+    const sep = g.d.includes("/") ? "/" : ".";
+    const [a, b, j] = g.d.split(sep);
+    if (j.length === 2) jahr = Number(j) + 2000; else if (j.length === 4) jahr = Number(j); else return null;
+    const A = Number(a), B = Number(b);
+    if (sep === ".") { tag = A; mon = B; }
+    else if (A > 12 && B <= 12) { tag = A; mon = B; }
+    else if (B > 12 && A <= 12) { mon = A; tag = B; }
+    else if (A <= 12 && B <= 12 && g.ap) { mon = A; tag = B; }
+    else return null;
+  }
+  if (tag < 1 || tag > 31 || mon < 1 || mon > 12 || jahr < 2009 || jahr > 2100) return null;
+  const d = new Date(Date.UTC(jahr, mon - 1, tag));
+  if (d.getUTCMonth() !== mon - 1) return null; // 31.02. u. ae.
+  let hm = "";
+  if (g.z) {
+    const t = g.z.split(/[:.]/);
+    let std = Number(t[0]); const min = Number(t[1]);
+    if (min > 59) return null;
+    if (g.ap) { if (std < 1 || std > 12) return null; std = (std % 12) + (/^p/i.test(g.ap) ? 12 : 0); }
+    else if (std > 23) return null;
+    hm = `${z2(std)}:${z2(min)}`;
+  }
+  return { ymd: `${jahr}-${z2(mon)}-${z2(tag)}`, hm };
+}
+
+// ---------------------------------------------------------------------------------------------------------- Systemzeilen
+const SYSTEM_ZEILE = new RegExp(
+  "^(?:" +
+    "<(?:medien ausgeschlossen|media omitted|anhang:[^>]{0,120}|attached:[^>]{0,120}|diese nachricht wurde bearbeitet|this message was edited)>" +
+    "|(?:bild|video|audio|sticker|gif|dokument|kontakt(?:karte)?|standort|sprachnachricht|datei|umfrage)\\s{1,3}weggelassen" +
+    "|(?:diese nachricht wurde gel(?:ö|oe)scht|du hast diese nachricht gel(?:ö|oe)scht|this message was deleted|you deleted this message)\\.?" +
+    "|nachrichten und anrufe sind ende-zu-ende-verschl(?:ü|ue)sselt\\.?(?:\\s{1,3}(?:niemand|nur)[^\\n]{0,250})?" +
+    "|[^\\n]{0,150}\\.[a-z0-9]{2,5}\\s{0,2}\\(datei angeh(?:ä|ae)ngt\\)" +
+    "|(?:verpasster|entgangener) (?:sprach|video)?anruf\\.?" +
+  ")$", "i");
+const BEARBEITET = /\s{0,3}<(?:diese nachricht wurde bearbeitet|this message was edited)>\s*$/i;
+// Systemmeldung hinter dem Zeitstempel (vor dem ersten Doppelpunkt geprueft): "Du hast den Betreff geaendert zu: ...", "Max hat den Gruppennamen geaendert zu: ...",
+// "Nachrichten und Anrufe sind Ende-zu-Ende-verschluesselt ...", "Max hat die Gruppe verlassen", "Du wurdest hinzugefuegt"
+const SYSTEM_KOPF = /^(?:(?:du|ihr)\s{1,3}(?:hast|habt|wurdest|wurdet)(?![\p{L}])|nachrichten und anrufe(?![\p{L}])|.{0,80}?(?<![\p{L}])(?:hat|haben)\s.{0,80}?(?:ge(?:ä|ae)ndert|hinzugef(?:ü|ue)gt|entfernt|verlassen|erstellt|gel(?:ö|oe)scht|beigetreten|zur(?:ü|ue)ckgesetzt)(?![\p{L}])|.{0,60}?(?<![\p{L}])(?:wurde|wurden|wurdest)\s.{0,60}?(?:hinzugef(?:ü|ue)gt|entfernt)(?![\p{L}])|.{0,60}?sicherheitsnummer.{0,60}|(?:(?:verpasster|entgangener)\s{1,3}(?:sprach|video)?anruf|(?:sprach|video)anruf|missed\s{1,3}(?:voice|video)\s{1,3}call)(?:[,.\s]{0,3}\d{1,3}\s{0,2}(?:sek|sekunden|min|minuten|std)\.?)?\.?\s{0,3}$)/iu;
+// Wichtig: Systemzeilen werden nur in ihrer exakten Kurzform entfernt (ganze Nachricht = Systemtext). Eine Kundennachricht, die mit einem Systemwort beginnt
+// ("Verpasster Anruf von Ihnen heute, bitte zurueckrufen"), bleibt erhalten.
+
+// ---------------------------------------------------------------------------------------------------------- Absender
+const EIGEN_NAME = /stieber|autohaus/i;
+const EIGEN_KURZ = new Set(["du", "ich", "you", "me"]);
+const normName = (s        ) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
+/**
+ * Ist der Absender das Autohaus? "ja" = eindeutig (Name mit "Stieber"/"Autohaus", "Du"/"Ich", oder ein eigener Name mit mindestens zwei Woertern).
+ * "schwach" = nur ein Ein-Wort-Name oder Kuerzel stimmt ueberein ("Oliver", "OS"): das entscheidet nie allein, der Verkaeufer muss waehlen.
+ */
+function eigenGrad(name        , eigene          )                            {
+  if (EIGEN_NAME.test(name) || EIGEN_KURZ.has(name.trim().toLowerCase())) return "ja";
+  const n = normName(name);
+  if (!n) return "nein";
+  const teileN = n.split(" ");
+  let schwach = false;
+  for (const e of eigene) {
+    const x = normName(e);
+    if (!x) continue;
+    if (x === n) { if (teileN.length >= 2) return "ja"; schwach = true; continue; }
+    const teileX = x.split(" ").filter((t) => t.length >= 3);
+    if (x.length >= 6 && teileX.length >= 2 && teileX.every((t) => teileN.includes(t))) return "ja"; // ganzer Name kommt vor ("Kevin Meier" in "Kevin Meier Verkauf")
+  }
+  return schwach ? "schwach" : "nein";
+}
+/** Absender ist eine Telefonnummer statt eines Namens (WhatsApp zeigt unbekannte Kontakte so; manchmal mit "~" davor). */
+function istNummer(s        )          {
+  const t = s.replace(/^[\s~]+/, "");
+  if (t.length > 40) return false;
+  return /^\+?[\d\s()/-]{7,}$/.test(t) && t.replace(/\D/g, "").length >= 7;
+}
+
+                                                                                                  
+
+/** Teilt "Name: Text" hinter dem Zeitstempel. null = keine Kopfzeile (Zeile bleibt Text der laufenden Nachricht). */
+function absenderTeilen(rest        , klammer         )                                                             {
+  const i = rest.indexOf(":");
+  const vorn = i >= 0 ? rest.slice(0, i) : rest;
+  if (SYSTEM_KOPF.test(vorn.length > 200 ? vorn.slice(0, 200) : vorn)) return { absender: "", text: rest, system: true };
+  if (i > 0 && i <= 60 && !/https?|www\./i.test(vorn)) {
+    const nachDoppelpunkt = i === rest.length - 1 || rest[i + 1] === " ";
+    // ohne Leerzeichen nach dem Doppelpunkt nur bei einem namenaehnlichen Absender (sonst bliebe die Zeile Text der laufenden Nachricht und der Name stuende im Kundentext)
+    if (nachDoppelpunkt || (/^[\p{L}\p{M} '.~+()-]{2,40}$/u.test(vorn.trim()))) {
+      return { absender: vorn.trim(), text: rest.slice(i + 1).trim(), system: false };
+    }
+  }
+  return null;
+}
+
+function nachrichtenLesen(zeilen          )                                                                     {
+  const out              = [];
+  let hatKopf = false, unerkannt = false;
+  let akt                   = null;
+  for (const z of zeilen) {
+    const g = kopfStruktur(z);
+    const t = g ? absenderTeilen(g.r, g.pre.startsWith("[")) : null;
+    const k = g && t ? kopfDeuten(g) : null;
+    if (g && t && k) {
+      hatKopf = true;
+      akt = { ymd: k.ymd, hm: k.hm, absender: t.absender, zeilen: [t.system ? "" : t.text], system: t.system };
+      out.push(akt);
+      continue;
+    }
+    // Die Zeile sieht wie "<Zeit> Name: Text" aus, laesst sich aber nicht eindeutig deuten (z. B. 2/12/26 ohne AM/PM): Chat gilt als "Format nicht erkannt".
+    if (g && t && !k) unerkannt = true;
+    if (akt) akt.zeilen.push(z); // auch eine Zeile, die wie ein Zeitstempel aussieht, bleibt Text der laufenden Nachricht (kein stiller Textverlust)
+    else {
+      akt = { ymd: "", hm: "", absender: "", zeilen: [z], system: false };
+      out.push(akt);
+    }
+  }
+  return { nachrichten: out, hatKopf, unerkannt };
+}
+/** Eine nicht gedeutete Kopfzeile ("<Zeit> Name: Text") mit dem Namen durch "Absender n" ersetzt; sonst null. */
+function kopfZeileAnonym(z        , nr                          )                {
+  const g = kopfStruktur(z);
+  const t = g ? absenderTeilen(g.r, g.pre.startsWith("[")) : null;
+  if (!g || !t || t.system) return null;
+  return `${nr(t.absender)}: ${t.text}`;
+}
+
+/** Zeilen einer Nachricht ohne Medien-/Systemzeilen; leere Randzeilen weg, Mehrfach-Leerzeilen auf eine. */
+function zeilenBereinigen(zeilen          )           {
+  const r           = [];
+  for (const roh of zeilen) {
+    const z = roh.replace(BEARBEITET, "").trim();
+    if (z && SYSTEM_ZEILE.test(z)) continue;
+    if (!z && (r.length === 0 || r[r.length - 1] === "")) continue;
+    r.push(z);
+  }
+  while (r.length && r[r.length - 1] === "") r.pop();
+  return r;
+}
+
+// ---------------------------------------------------------------------------------------------------------- Namen
+const FIRMA = /(?<![\p{L}])(?:gmbh|mbh|ag|kg|ug|ohg|gbr|e\.?\s?k\.?|co\.?|inc|ltd|autohaus|kfz|werkstatt|autoteile|autohandel|automobile|fahrzeughandel|handel|leasing|bank)(?![\p{L}])|&/iu;
+const TITEL = /^(?:dr\.?|prof\.?|dipl\.?(?:-?[\p{L}]+\.?)?|ing\.?|mag\.?|herr|frau|hr\.?|fr\.?|familie|fam\.?)\s+/iu;
+function namenReinigen(s        )         {
+  return s.replace(/\([^)]{0,40}\)/g, " ").replace(/[^\p{L}\p{M}'’. &-]/gu, " ").replace(/\s+/g, " ").replace(/^[ .'’-]+|[ '’-]+$/g, "").trim();
+}
+
+/** Name aus Absenderzeile (kein Telefonnummer-Absender). Firmen als ganzer Nachname "unsicher"; Titel (Dr., Prof., Herr, Frau) sind kein Vorname. */
+function nameAusAbsender(abs        )                                                            {
+  const roh = abs.replace(/^[\s~]+/, "").trim();
+  let n = namenReinigen(roh);
+  if (!/\p{L}{2}/u.test(n)) return { vorname: "", nachname: "", sicher: "fehlt" };
+  const verlust = n.replace(/[\s.]/g, "").length < roh.replace(/[\s.]/g, "").length; // Emoji, Ziffern, Klammern: der Anzeigename ist nicht sauber
+  if (FIRMA.test(n)) return { vorname: "", nachname: n, sicher: "unsicher" };
+  for (let i = 0; i < 3 && TITEL.test(n); i++) n = n.replace(TITEL, "");
+  if (!/\p{L}{2}/u.test(n)) return { vorname: "", nachname: "", sicher: "fehlt" };
+  const woerter = n.split(" ").filter(Boolean);
+  const [vorname, nachname] = nameTeilen(n);
+  return { vorname, nachname, sicher: !verlust && woerter.length >= 2 && woerter.length <= 3 ? "sicher" : "unsicher" };
+}
+
+const STOPP = new Set(("auf aus bei im am in an um zu zum zur von vom über ueber nach mit ohne und oder aber auch noch nur schon wieder jetzt heute gestern morgen gerade sehr danke dank vielen viele " +
+  "für fuer hier da dort ich wir sie ihr ihre ihren euch uns mich mir dir der die das den dem ein eine einen einem suche suchen habe haben bin ist sind war möchte moechte würde wuerde " +
+  "interessiert interessent interessenten kunde privat händler haendler hallo guten tag abend moin servus grüße gruesse gruß gruss freundliche herzliche beste liebe geehrte mfg lg vg " +
+  "familie fam herr frau autohaus stieber kfz gmbh stuttgart bitte leider kurz frage fragen angebot preis auto fahrzeug wagen nummer nr tel telefon handy mail email").split(" "));
+const NAME_WORT = "\\p{Lu}[\\p{L}'’-]{1,24}";
+const NAME_KANDIDAT = new RegExp(`^(Herr|Frau|Dr\\.?|Prof\\.?)?\\s{0,3}(${NAME_WORT}(?:\\s{1,3}${NAME_WORT}){0,2})(?![\\p{L}\\p{N}'’-])`, "u");
+const NAME_EINLEITUNG = /(?:mein name ist|ich hei(?:ß|ss)e|hier (?:ist|spricht)|ich bin)\s{1,3}/gi;
+const GRUSS = /^(?:mit freundlichen gr(?:ü|ue)(?:ß|ss)en|freundliche gr(?:ü|ue)(?:ß|ss)e|viele gr(?:ü|ue)(?:ß|ss)e|beste gr(?:ü|ue)(?:ß|ss)e|liebe gr(?:ü|ue)(?:ß|ss)e|herzliche gr(?:ü|ue)(?:ß|ss)e|gr(?:ü|ue)(?:ß|ss)e|mfg|lg|vg|gru(?:ß|ss)|danke|vielen dank)[\s,.!:-]{0,5}(.{0,60})$/i;
+
+/** Pruefen, ob der Kandidat wie ein Name aussieht: Stoppwoerter, "Autohaus"/"Stieber", Firmen sind kein Name; ohne Anrede mindestens zwei Woerter. */
+function namensKandidat(k                        , ganzeZeile         , rest        )                                               {
+  if (!k) return null;
+  const woerter = k[2].split(/\s+/);
+  if (woerter.some((w) => STOPP.has(w.toLowerCase().replace(/[.'’-]/g, "")))) return null;
+  if (FIRMA.test(k[2]) || EIGEN_NAME.test(k[2])) return null;
+  if (!k[1] && woerter.length < 2) return null;
+  const nach = rest.slice(k[0].length);
+  if (ganzeZeile ? !/^\s*[.,!;:-]*\s*$/.test(nach) : !/^\s*(?:$|[.,!;:\n-])/.test(nach)) return null;
+  const [vorname, nachname] = nameTeilen(k[2]);
+  return nachname ? { vorname, nachname } : null;
+}
+
+/** Name aus dem Text (Selbstvorstellung oder Grussformel mit Namen). Immer "unsicher". Im Zweifel leer. */
+function nameAusText(zeilen          )                                               {
+  const text = zeilen.join("\n");
+  NAME_EINLEITUNG.lastIndex = 0;
+  for (const m of text.matchAll(NAME_EINLEITUNG)) {
+    const rest = text.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 80);
+    const n = namensKandidat(NAME_KANDIDAT.exec(rest), false, rest);
+    if (n) return n;
+  }
+  for (let i = zeilen.length - 1; i >= 0 && i >= zeilen.length - 6; i--) {
+    const g = GRUSS.exec(zeilen[i].trim());
+    if (!g) continue;
+    const kandidat = g[1].trim() || (zeilen[i + 1] ?? "").trim();
+    const n = namensKandidat(NAME_KANDIDAT.exec(kandidat), true, kandidat);
+    if (n) return n;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------------------- Telefon im Text
+const URL_TEIL = /(?:https?:\/\/|www\.)[^\s<>"]{1,300}/gi;
+const IBAN_TEIL = /(?<![\p{L}\p{N}])[A-Za-z]{2}\d{2}(?: ?\d{4}){2,7}(?: ?\d{1,4})?(?!\d)|iban[\s:]{0,3}[\d ]{10,40}|(?<![\p{L}\p{N}])(?:\d{4} ){4,7}\d{1,4}(?!\d)/giu;
+const FIN_TEIL = /(?<![\p{L}\p{N}])[A-HJ-NPR-Z0-9]{17}(?![\p{L}\p{N}])/g;
+const maskieren = (s        , re        ) => s.replace(re, (m) => " ".repeat(m.length));
+const ende8 = (s        ) => s.replace(/\D/g, "").slice(-8);
+
+const FENSTER_GRENZE = /[.,;!?\n]/;
+const PREIS_WORT = /(?<![\p{L}])(?:preis|betrag|budget|anzahlung|kaufpreis|kosten|euro|eur|summe|rate|finanzier|zahle|zahlen|vb)/iu;
+const BESITZ_FREMD = /(?<![\p{L}])(?:ihre|ihrer|ihren|ihr|eure|euer|deine|deinen|dein|ihnen)(?![\p{L}])[^\n]*$|(?<![\p{L}])sie\s{1,3}(?:unter|auf|über|ueber|an|bei)(?![\p{L}])\s*[:-]?\s*$/iu;
+const BESITZ_EIGEN = new RegExp(
+  "(?<![\\p{L}])(?:" +
+    "meine?r?n?\\s{1,3}(?:\\p{L}+\\s{1,3}){0,2}(?:nummer|rufnummer|handy|handynummer|mobil|mobilnummer|telefon|telefonnummer|festnetz|durchwahl)" +
+    "|meine?\\s{1,3}(?:nummer\\s{1,3})?ist" +
+    "|erreichbar\\s{1,3}(?:ab|auf|unter|per)(?:\\s{1,3}der\\s{1,3}nummer)?" +
+    "|ich\\s{1,3}bin\\s{1,3}(?:\\p{L}+\\s{1,3}){0,2}unter" +
+    "|r(?:ü|ue)ckruf\\s{1,3}(?:bitte\\s{1,3})?(?:unter|an|auf)" +
+    "|(?:rufen|erreichen)\\s{1,3}sie\\s{1,3}mich\\s{1,3}(?:bitte\\s{1,3})?(?:unter|auf|an|zur(?:ü|ue)ck)(?:\\s{1,3}(?:unter|auf))?" +
+    "|zur(?:ü|ue)ckrufen\\s{1,3}(?:unter|auf|an)" +
+    "|melden\\s{1,3}(?:sie\\s{1,3}sich\\s{1,3})?(?:bitte\\s{1,3})?unter" +
+  ")(?![\\p{L}])\\s{0,3}[:-]?\\s{0,3}$", "iu");
+// "Mein Mann Handynummer ...", "Nummer meiner Frau ...": die Nummer gehoert einer anderen Person, nie "sicher" (und nicht vorbelegt)
+const PERSON_FREMD = /(?<![\p{L}])(?:mein|meine|meinem|meinen|meiner|meines)\s{1,3}(?:mann|männer|frau|ehemann|ehefrau|sohn|tochter|vater|mutter|bruder|schwester|freund|freundin|kollege|kollegin|partner|partnerin|eltern|nachbar|nachbarin|chef|chefin|firma|büro|buero|geschäft|geschaeft|kind|kinder|opa|oma|onkel|tante|cousin|cousine|schwager|schwägerin|mitarbeiter|mitarbeiterin|bekannte|bekannter|bekannten)\p{L}{0,4}(?![\p{L}])/iu;
+const BESITZ_LABEL = /(?<![\p{L}])(?:tel\.?|telefon|handy|mobil|mobilnummer|handynummer|rufnummer|whatsapp)\s{0,3}[:-]?\s{0,3}$/iu;
+
+                                                                   
+/** Alle Rufnummern im Text: ohne Nummern des Autohauses, ohne Zahlen nach Preis-/Betragswoertern, ohne IBAN, URLs, FIN. Art = wem sie gehoeren. */
+function telefonKandidaten(text        )                                     {
+  let w = maskieren(maskieren(maskieren(text, URL_TEIL), IBAN_TEIL), FIN_TEIL);
+  // Mehrere Nummern in einer Zeile ("0172 3334455 / 0172 3334456"): der Schraegstrich mit Leerzeichen trennt sie (gleiche Laenge, damit die Positionen stimmen)
+  w = w.replace(/(\s{1,3})[/|](\s{1,3})/g, (_m, a        , b        ) => a + ";" + b);
+  const kand            = [];
+  for (let n = 0; n < 8; n++) {
+    const t = kundentelefon(w);
+    if (!t) break;
+    const idx = w.indexOf(t);
+    if (idx < 0) break;
+    w = w.slice(0, idx) + " ".repeat(t.length) + w.slice(idx + t.length);
+    if (AUTOHAUS_NUMMERN_ENDE8.includes(ende8(t))) continue;
+    let fenster = text.slice(Math.max(0, idx - 45), idx);
+    const g = Math.max(fenster.lastIndexOf("\n"), ...[".", ",", ";", "!", "?"].map((c) => fenster.lastIndexOf(c)));
+    if (g >= 0 && FENSTER_GRENZE.test(fenster[g])) fenster = fenster.slice(g + 1);
+    if (PREIS_WORT.test(fenster.slice(-30)) || /^\s{0,2}(?:€|eur)/i.test(text.slice(idx + t.length, idx + t.length + 6))) continue; // Betrag, keine Rufnummer
+    kand.push({ wert: t, art: BESITZ_FREMD.test(fenster) || PERSON_FREMD.test(fenster) ? "fremd" : BESITZ_EIGEN.test(fenster) || BESITZ_LABEL.test(fenster) ? "eigen" : "unklar" });
+  }
+  return { kand, maske: w };
+}
+
+// ---------------------------------------------------------------------------------------------------------- Fahrzeugnummer
+const FZ_LINK = /[?&]fahrzeug=(\d{6})(?!\d)/gi;
+const FZ_LABEL = /(?<![\p{L}\p{N}])(?:fahrzeug-?\s?nr|fahrzeugnummer|fahrzeug|angebotsnummer|angebot|inseratsnummer|inserat|nummer|nr)\.?\s{0,3}[:#]?\s{0,3}([1-9]\d{5})(?!\d)/giu;
+const FZ_NACKT = /(?<![\p{L}\p{N}.,+/#-])([1-9]\d{5})(?!\d)/gu;
+const FZ_VOR_NEIN = /(?<![\p{L}])(?:rechnung\p{L}*|kunden?\p{L}*|telefon\p{L}*|tel|handy\p{L}*|mobil\p{L}*|auftrags?\p{L}*|bestell\p{L}*|ihre|ihr|konto|iban|plz|postleitzahl)\.?\s{0,3}$|(?:^|[.!?:,\n]\s{0,3})meine?\s{0,3}$/iu; // "Meine Nummer" am Satzanfang gehoert dem Kunden, "Ich meine Nr. ..." nicht
+const FZ_NACH_NEIN = /^(?:[.,]\s?\d|\s+\d|\s{0,2}(?:km|€|eur|euro|%|kg|ps|kw))/i;
+/** 6-stellige Fahrzeugnummern im Text: sicher = aus dem Link oder nach einem Fahrzeug-Label; nackt = nur eine sechsstellige Zahl (bitte pruefen). */
+function fahrzeugnummern(text        , maske        )                                        {
+  const sicher           = [], nackt           = [];
+  const ok = (src        , idx        , len        , labelStart        ) => {
+    if (FZ_NACH_NEIN.test(src.slice(idx + len, idx + len + 8))) return false;
+    const vor = src.slice(Math.max(0, labelStart - 30), labelStart).replace(/(?:nr|nummer)\.?\s{0,3}[:#]?\s{0,3}$/i, "");
+    return !FZ_VOR_NEIN.test(vor);
+  };
+  FZ_LINK.lastIndex = 0;
+  for (const m of text.matchAll(FZ_LINK)) if (!sicher.includes(m[1])) sicher.push(m[1]);
+  FZ_LABEL.lastIndex = 0;
+  for (const m of text.matchAll(FZ_LABEL)) {
+    const idx = (m.index ?? 0) + m[0].length - 6;
+    if (ok(text, idx, 6, m.index ?? 0) && !sicher.includes(m[1])) sicher.push(m[1]);
+  }
+  FZ_NACKT.lastIndex = 0;
+  for (const m of maske.matchAll(FZ_NACKT)) {
+    const idx = m.index ?? 0;
+    if (sicher.includes(m[1]) || nackt.includes(m[1])) continue;
+    if (ok(maske, idx, 6, idx)) nackt.push(m[1]);
+  }
+  return { sicher, nackt };
+}
+
+// ---------------------------------------------------------------------------------------------------------- Hauptfunktion
+const FORMAT_UNERKANNT_HINWEIS = "Das Format des Chats wurde nicht erkannt. Bitte alle Felder von Hand prüfen.";
+
+/**
+ * Format nicht erkannt: mindestens eine Zeile sieht wie "<Datum/Zeit> Name: Text" aus, ist aber nicht eindeutig lesbar. Dann wird nichts geraten:
+ * Name, Telefon und Fahrzeugnummer bleiben leer (nichts vorbelegt, nichts "sicher"), der Chat steht ohne Namen und ohne "Kunde:" im Verlauf
+ * (die Sprecher heissen "Absender 1", "Absender 2", Text ohne Zuordnung "Unbekannt"), das Datum bleibt leer. Die Oberflaeche verlangt eine Bestaetigung.
+ */
+function unerkanntErgebnis(nachrichten             , hatKopf         , hinweise          , gekuerzt         )             {
+  const nummern = new Map                ();
+  const nr = (n        ) => {
+    const k = normName(n) || n;
+    if (!nummern.has(k)) nummern.set(k, nummern.size + 1);
+    return `Absender ${nummern.get(k)}`;
+  };
+  const echte = nachrichten.filter((n) => !n.system).map((n) => ({ ...n, zeilen: zeilenBereinigen(n.zeilen) })).filter((n) => n.zeilen.length > 0);
+  const mitDatum           = [], ohneDatum           = [];
+  for (const n of echte) {
+    let kopf = "";
+    if (n.absender) kopf = nr(n.absender) + ": ";
+    const zl = n.zeilen.map((z) => kopfZeileAnonym(z, nr) ?? z);
+    if (!n.absender && !kopfZeileAnonym(n.zeilen[0], nr)) kopf = "Unbekannt: ";
+    const datum = n.ymd ? `${n.ymd.split("-").reverse().join(".")}${n.hm ? " " + n.hm : ""} ` : "";
+    mitDatum.push(datum + kopf + zl[0], ...zl.slice(1));
+    ohneDatum.push(kopf + zl[0], ...zl.slice(1));
+  }
+  const chatK = chatKuerzen(mitDatum.join("\n"));
+  const text = ohneDatum.join("\n").trim();
+  return {
+    modus: hatKopf ? "chat" : "text", absender: [], auswahl_noetig: false,
+    vorname: "", nachname: "", telefon: "", telefon_kandidaten: [], fahrzeugnr: "", fahrzeugnr_kandidaten: [],
+    datum: "", uhrzeit: "", letzte_datum: "", letzte_uhrzeit: "",
+    text, chat_text: chatK.text, chat_gekuerzt: chatK.gekuerzt, autohaus_antworten: false,
+    sicherheit: { name: "fehlt", telefon: "fehlt", fahrzeugnr: "fehlt", datum: "fehlt", text: text ? "unsicher" : "fehlt" },
+    hinweise: [...hinweise, FORMAT_UNERKANNT_HINWEIS], gekuerzt, kopf_unerkannt: true,
+  };
+}
+
+function whatsappLesen(roh        , opt        = {})             {
+  const hinweise           = [];
+  let eingabe = String(roh ?? "");
+  const gekuerzt = eingabe.length > WA_MAX;
+  if (gekuerzt) {
+    eingabe = eingabe.slice(0, WA_MAX);
+    hinweise.push(`Der Text war länger als ${WA_MAX.toLocaleString("de-DE")} Zeichen und wurde abgeschnitten.`);
+  }
+  const zeilen = eingabe.replace(STEUER, "").replace(LEERRAUM, " ").split(ZEILENENDE).map((z) => z.trimEnd());
+  const { nachrichten, hatKopf, unerkannt } = nachrichtenLesen(zeilen);
+  const modus                  = hatKopf ? "chat" : "text";
+  if (unerkannt) return unerkanntErgebnis(nachrichten, hatKopf, hinweise, gekuerzt);
+
+  const eigene = [...(opt.eigene ?? []), ...(opt.eigener ? [opt.eigener] : [])];
+  const echte = nachrichten.filter((n) => !n.system).map((n) => ({ ...n, zeilen: zeilenBereinigen(n.zeilen) })).filter((n) => n.zeilen.length > 0);
+  const zaehler = new Map                ();
+  for (const n of echte) if (n.absender) zaehler.set(n.absender, (zaehler.get(n.absender) ?? 0) + 1);
+  const bestaetigt = !!opt.kunde && zaehler.has(opt.kunde);
+  const eigenHier = (a        ) => (opt.eigener === a) || (!(bestaetigt && opt.kunde === a) && eigenGrad(a, eigene) === "ja");
+  // "schwach": nur ein Ein-Wort-Name oder Kuerzel stimmt mit einem eigenen Namen ueberein ("Oliver", "OS"). Das entscheidet nie allein: der Verkaeufer muss waehlen.
+  const schwachHier = (a        ) => opt.eigener !== a && !(bestaetigt && opt.kunde === a) && eigenGrad(a, eigene) === "schwach";
+  const fremde = [...zaehler.keys()].filter((a) => !eigenHier(a));
+  const entschieden = bestaetigt || !!opt.eigener; // der Verkaeufer hat schon gewaehlt: dann entscheidet seine Wahl, nicht mehr der Namensvergleich
+  const schwache = entschieden ? [] : fremde.filter(schwachHier);
+
+  let kunde = "";
+  if (bestaetigt) kunde = opt.kunde          ;
+  else if (fremde.length === 1) kunde = fremde[0];
+  const einzel = zaehler.size === 1;
+  const auswahlNoetig = modus === "chat" && !bestaetigt && zaehler.size > 0 && (fremde.length !== 1 || einzel || schwache.length > 0);
+  // Ein einziger Absender kann auch der Verkaeufer selbst sein: nichts davon ist "sicher", solange es nicht bestaetigt ist
+  // Solange die Auswahl offen ist (ein Absender, Rollen unklar, mehrere moegliche Kunden), ist nichts "sicher" (auch kein Feld "erkannt").
+  const unbestaetigt = auswahlNoetig;
+  const kappe = (s            )             => (unbestaetigt && s === "sicher" ? "unsicher" : s);
+  if (auswahlNoetig && schwache.length > 0) hinweise.push("Ein Absender heißt wie ein Mitarbeiter (nur Vorname oder Kürzel). Bitte unten auswählen, wer der Kunde ist.");
+  else if (auswahlNoetig && fremde.length === 0) hinweise.push("Es wurden nur Nachrichten des Autohauses gefunden. Wähle unten den Kunden aus, falls er trotzdem so heißt.");
+  else if (auswahlNoetig && fremde.length >= 2) hinweise.push("Im Chat schreiben mehrere Personen. Bitte unten den Kunden auswählen.");
+  else if (auswahlNoetig && unbestaetigt) hinweise.push("Im Chat schreibt nur eine Person. Bitte unten bestätigen, ob das der Kunde ist.");
+  const absender               = [...zaehler.entries()].map(([name, nachrichtenZahl]) => ({ name, nachrichten: nachrichtenZahl, eigen: eigenHier(name) && name !== kunde, kunde: name === kunde }));
+
+  // Kundennachrichten: der Kunde (und Text ohne Absender); bei offener Auswahl mit mehreren moeglichen Kunden nichts zuordnen
+  const ambig = !kunde && modus === "chat" && fremde.length >= 2;
+  // Text vor der ersten Kopfzeile (Fragment ohne Absender) zaehlt im Chat nicht als Kundentext; nur ein Text ganz ohne Zeitstempel (modus "text") ist Kundentext.
+  const ohneAbsenderOk = (n                      ) => n.absender === "" && modus === "text";
+  const kundenNachrichten = echte.filter((n) => (kunde ? n.absender === kunde || ohneAbsenderOk(n) : ohneAbsenderOk(n) || (ambig && n.absender !== "" && !eigenHier(n.absender))));
+  const kundenZeilen           = [];
+  for (const n of kundenNachrichten) {
+    if (kundenZeilen.length) kundenZeilen.push("");
+    kundenZeilen.push(...n.zeilen);
+  }
+  const text = kundenZeilen.join("\n").trim();
+  // Ganzer Chat fuer den Verlauf: feste Sprecherangabe statt Namen (keine Mitarbeiternamen im Verlauf)
+  const sprecher = (a        ) => (a === "" ? (modus === "chat" ? "Unbekannt" : "Kunde") : kunde && a === kunde ? "Kunde" : kunde ? "Autohaus" : eigenHier(a) ? "Autohaus" : "Kunde");
+  const chatNachr = echte.map((n) => ({ sp: sprecher(n.absender), t: `${n.ymd ? `${n.ymd.split("-").reverse().join(".")}${n.hm ? " " + n.hm : ""} ` : ""}${sprecher(n.absender)}: ${n.zeilen.join("\n")}` }));
+  const chatK = chatKuerzen(chatNachr.map((m) => m.t).join("\n"));
+  const autohausAntworten = modus === "chat" && chatNachr.some((m) => m.sp === "Autohaus");
+
+  // Name und Telefon aus dem Absender
+  let vorname = "", nachname = "", telefon = "";
+  let sName             = "fehlt", sTel             = "fehlt";
+  const kand           = [];
+  if (kunde) {
+    if (istNummer(kunde)) {
+      telefon = kundentelefon(kunde.replace(/^[\s~]+/, ""));
+      if (telefon) sTel = kappe("sicher");
+      else hinweise.push("Die Rufnummer im Chat sieht unvollständig aus. Bitte die Nummer prüfen.");
+    } else {
+      const n = nameAusAbsender(kunde);
+      vorname = n.vorname; nachname = n.nachname; sName = kappe(n.sicher);
+    }
+  }
+  const kundeFest = !ambig && (!!kunde || modus === "text");
+  if (!nachname && kundeFest) {
+    const n = nameAusText(kundenZeilen);
+    if (n) { vorname = n.vorname; nachname = n.nachname; sName = "unsicher"; }
+  }
+  const tk = telefonKandidaten(text);
+  if (!telefon && kundeFest) {
+    const eig = tk.kand.filter((k) => k.art === "eigen");
+    const nichtFremd = tk.kand.filter((k) => k.art !== "fremd");
+    if (tk.kand.length === 1 && nichtFremd.length === 1) {
+      telefon = nichtFremd[0].wert;
+      sTel = nichtFremd[0].art === "eigen" ? kappe("sicher") : "unsicher";
+    } else if (tk.kand.length > 1) {
+      const wahl = eig.length ? eig[0] : nichtFremd[0];
+      if (wahl) { telefon = wahl.wert; sTel = "unsicher"; }
+    }
+    if (tk.kand.length > 1 || (tk.kand.length === 1 && !telefon)) {
+      for (const k of tk.kand) if (!kand.includes(k.wert)) kand.push(k.wert);
+      hinweise.push(tk.kand.length > 1 ? `Mehrere Nummern im Text: ${kand.join(", ")}. Bitte die richtige wählen.` : `Die Nummer im Text (${kand[0]}) gehört wohl nicht zum Kunden. Bitte prüfen.`);
+    }
+  }
+
+  // Fahrzeugnummer: erst im Kundentext, sonst in den Nachrichten des Autohauses (dann "unsicher")
+  let fahrzeugnr = "";
+  let fzKand           = [];
+  let sFz             = "fehlt";
+  if (!ambig) {
+    const im = fahrzeugnummern(text, tk.maske);
+    if (im.sicher.length === 1) { fahrzeugnr = im.sicher[0]; sFz = kappe("sicher"); }
+    else if (im.sicher.length > 1) { fzKand = im.sicher; sFz = "unsicher"; }
+    else if (im.nackt.length === 1) { fahrzeugnr = im.nackt[0]; sFz = "unsicher"; }
+    else if (im.nackt.length > 1) { fzKand = im.nackt; sFz = "unsicher"; }
+    // Fahrzeugnummern aus Antworten des Autohauses werden nie uebernommen (nur Kundennachrichten)
+    if (fzKand.length) hinweise.push(`Mehrere Fahrzeugnummern gefunden (${fzKand.join(", ")}). Bitte die richtige eintragen.`);
+    else if (sFz === "unsicher" && fahrzeugnr && !hinweise.some((h) => h.includes("Autohauses"))) hinweise.push(unbestaetigt ? "Die Fahrzeugnummer ist nicht bestätigt. Bitte prüfen." : "Die Fahrzeugnummer ist nur eine sechsstellige Zahl ohne Bezeichnung. Bitte prüfen.");
+  }
+
+  // Datum der ersten und der letzten Kundennachricht
+  const mitDatum = kundenNachrichten.filter((n) => n.ymd);
+  const erste = mitDatum[0], letzte = mitDatum[mitDatum.length - 1];
+  const datum = erste?.ymd ?? "";
+
+  return {
+    modus, absender, auswahl_noetig: auswahlNoetig,
+    vorname, nachname, telefon, telefon_kandidaten: kand,
+    fahrzeugnr, fahrzeugnr_kandidaten: fzKand,
+    datum, uhrzeit: erste?.hm ?? "", letzte_datum: letzte?.ymd ?? "", letzte_uhrzeit: letzte?.hm ?? "",
+    text, chat_text: chatK.text, chat_gekuerzt: chatK.gekuerzt, autohaus_antworten: autohausAntworten,
+    sicherheit: { name: sName, telefon: sTel, fahrzeugnr: sFz, datum: datum ? kappe("sicher") : "fehlt", text: text ? kappe("sicher") : "fehlt" },
+    hinweise, gekuerzt, kopf_unerkannt: unerkannt,
+  };
+}
+
+return { lesen: whatsappLesen, WA_MAX: WA_MAX };
+})();
+/* WUE-LESER-ENDE */
+  /* ---- Paket WÜ, nur Demo: erfundene Beispiel-Chats und Dublettenprüfung im Speicher (der Chat-Leser selbst ist WA_LESER, erzeugt aus dem echten Leser) ---- */
+  var DEMO_WA_BEISPIELE = [
+    { titel: 'Beispiel 1: iPhone, Fahrzeug-Link', text: '[02.12.26, 14:03:12] Berta Beispiel: Guten Tag, ist der Tucson noch verfügbar?\nhttps://www.autohaus-stieber.de/details.php?fahrzeug=900001&fahrzeugnr_filter=1\nRückruf bitte unter 0171 5550001.\n[02.12.26, 14:05:40] Autohaus Stieber: Guten Tag, ja, er steht bei uns.' },
+    { titel: 'Beispiel 2: Österreich, ohne Name', text: '02.12.26, 14:10 - +43 664 5551234: Servus, ich interessiere mich für Nr. 900003.\nIst ein Export nach Österreich möglich?\n02.12.26, 14:12 - Oliver Stieber: Gerne, ich rufe Sie an.' },
+    { titel: 'Beispiel 3: nur ein Absender', text: '[14:03, 02.12.2026] Karl Muster: Hallo, ich suche einen Kia Sportage, Diesel, bis 30.000 Euro.\n[14:04, 02.12.2026] Karl Muster: Rufen Sie mich bitte zurück: 0160 5552222' },
+    { titel: 'Beispiel 4: doppelte Anfrage', text: '[02.12.26, 15:03:12] Max Mustermann: Hallo, ist Nr. 900002 noch da?\nRückruf bitte unter 0171 0000002\n[02.12.26, 15:05:00] Autohaus Stieber: Ja' },
+    { titel: 'Beispiel 5: ohne Fahrzeug-Nr., bekannte Nummer', text: '[02.12.26, 16:03:12] Max Mustermann: Guten Tag, hat sich schon jemand zum Angebot gemeldet? Mein Handy: 0171 0000002\n[02.12.26, 16:05:00] Autohaus Stieber: Wir schauen nach.' },
+    { titel: 'Beispiel 6: Format nicht erkannt', text: '[2/12/26, 14:03:12] Lisa Muster: Hallo, ich interessiere mich für Nr. 900001. Meine Nummer ist 0172 3334455\n[2/12/26, 14:05:12] Autohaus Stieber: Guten Tag, gern.' },
+  ];
+  function demoWaDublette(nr, tel, t) {
+    var kern = function (s) { return String(s || '').replace(/\D/g, '').slice(-8); }, g = ymdPlus(t, -30);
+    var info = function (x) { return { id: x.id, name: x.name, vorname: x.vorname, status: x.status, verkaeufer: x.verkaeufer, anfrage: x.anfrage, fahrzeugnr: x.fahrzeugnr, hersteller: x.hersteller, modell: x.modell }; };
+    if (nr && !/^\d{4,8}$/.test(nr)) return { geprueft: false, gefunden: false, grund: 'Die Fahrzeugnummer ist ungültig (nur Ziffern). Doppelte Anfragen können nicht geprüft werden.' };
+    if (String(tel || '').replace(/\D/g, '').length < 8) return { geprueft: false, gefunden: false, grund: 'Ohne vollständige Telefonnummer kann keine doppelte Anfrage erkannt werden.' };
+    if (!nr) {
+      var tr = D.leads.filter(function (x) { return kern(x.telefon) === kern(tel) && (!x.anfrage || x.anfrage >= g); })
+        .sort(function (a, c) { return String(c.anfrage_iso).localeCompare(String(a.anfrage_iso)); }).slice(0, 5).map(info);
+      return { geprueft: true, gefunden: false, telefon_treffer: tr, grund: 'Ohne Fahrzeugnummer wurde nur nach der Telefonnummer gesucht.' };
+    }
+    var dub = null, weitere = 0;
+    D.leads.forEach(function (x) {
+      if (x.fahrzeugnr !== nr || (x.anfrage && x.anfrage < g)) return;
+      if (kern(x.telefon) === kern(tel)) dub = dub || x; else weitere++;
+    });
+    if (!dub) return { geprueft: true, gefunden: false, weitere_zum_fahrzeug: weitere };
+    return { geprueft: true, gefunden: true, weitere_zum_fahrzeug: weitere, vorhanden: info(dub) };
+  }
+  function demoWaOpt(b, kuerzel) { return { kunde: String(b.kunde_absender || ''), eigener: String(b.eigener_absender || ''), eigene: ['M1', 'M2', 'M3', kuerzel, EG.nutzerName()] }; }
+
   async function demoApi(aktion, b) {
     demoStart();
     await new Promise(function (ok) { setTimeout(ok, 80); });
@@ -2492,6 +3482,49 @@
         neu.nachfass_naechster = demoNachfassFeld(neu, t);
         D.leads.push(neu);
         return { trocken: false, dublette: false, id: neu.id, weitere_zum_fahrzeug: weitere, hinweis: nr && !f ? 'fahrzeug_nicht_in_masterliste' : undefined };
+      }
+      case 'whatsapp_lesen': {
+        var wt = String(b.text || '');
+        if (!wt.trim()) throw new Error('Es wurde kein Text eingefügt. Bitte den kopierten WhatsApp-Chat einfügen.');
+        if (wt.length > 8000) throw new Error('Der Text ist zu lang (mehr als 8000 Zeichen). Bitte nur den Anfang des Chats einfügen, in dem der Kunde seine Anfrage stellt.');
+        var we = WA_LESER.lesen(wt, demoWaOpt(b, kuerzel));
+        return { erkannt: we, dublette: demoWaDublette(b.fahrzeugnr !== undefined ? String(b.fahrzeugnr).trim() : we.fahrzeugnr, b.telefon !== undefined ? String(b.telefon) : we.telefon, t), testmodus: false };
+      }
+      case 'whatsapp_anlegen': {
+        var wg = WA_LESER.lesen(String(b.text || ''), demoWaOpt(b, kuerzel));
+        var wnach = String(b.nachname || '').replace(/\s+/g, ' ').trim(), wtel = String(b.telefon || '').replace(/\s+/g, ' ').trim();
+        if (!wnach) throw new Error('Der Nachname fehlt. Bitte im Formular eintragen.');
+        if (!wtel) throw new Error('Die Telefonnummer fehlt. Bitte im Formular eintragen (sie wird zum Antworten per WhatsApp gebraucht).');
+        if (wtel.replace(/\D/g, '').length < 7) throw new Error('Die Telefonnummer ist zu kurz oder ungültig (mindestens 7 Ziffern). Bitte im Formular prüfen.');
+        var wnr = String(b.fahrzeugnr || '').trim();
+        if (wnr && !/^\d{4,8}$/.test(wnr)) throw new Error('Die Fahrzeugnummer ist ungültig. Bitte nur Ziffern eintragen (sechs Stellen) oder das Feld leer lassen.');
+        var wherk = String(b.herkunft || 'sonstige');
+        if (DEMO_AUSWAHL.field_4.indexOf(wherk) < 0) throw new Error('Die gewählte Herkunft gibt es in der Liste nicht. Bitte im Formular eine andere Herkunft wählen.');
+        if (wg.kopf_unerkannt && b.format_bestaetigt !== true) throw new Error('Das Format des Chats wurde nicht erkannt. Bitte alle Felder von Hand prüfen und im Formular bestätigen, dass du sie geprüft hast.');
+        if (wg.auswahl_noetig) throw new Error('Bitte zuerst auswählen, wer im Chat der Kunde ist (oder wer von euch das Autohaus ist). Dann „Lesen“ und „Anfrage anlegen“.');
+        var wk = String(b.chat_text || wg.chat_text).trim();
+        if (!wk) throw new Error('Im eingefügten Text steht keine Nachricht des Kunden. Bitte den Chat prüfen.');
+        var wblock = block('Anfrage ' + wherk + ' per WhatsApp (erfasst im Dashboard)', [wg.datum ? 'Erste Nachricht vom ' + EG.fmtDatum(wg.datum) + (wg.uhrzeit ? ' ' + wg.uhrzeit + ' Uhr' : '') : '', wk].join('\n').split(/\r?\n/).map(function (x) { return x.trim(); }));
+        var wd = demoWaDublette(wnr, wtel, t), wf = wnr ? DEMO_FZG[wnr] : null, wzu = null;
+        if (wnr && wd.gefunden) wzu = finde(wd.vorhanden.id);
+        else if (!wnr && String(b.ergaenzen_id || '')) {
+          if (!(wd.telefon_treffer || []).some(function (x) { return x.id === String(b.ergaenzen_id); })) throw new Error('Die gewählte Anfrage passt nicht mehr (andere Telefonnummer oder älter als 30 Tage). Bitte „Lesen“ erneut drücken.');
+          wzu = finde(b.ergaenzen_id);
+        } else if (!wnr && (wd.telefon_treffer || []).length && b.trotzdem_neu !== true) {
+          var wer = new Error('Von diesem Kunden gibt es schon eine Anfrage (gleiche Telefonnummer, letzte 30 Tage). Bitte dort ergänzen oder „Trotzdem neu anlegen“ wählen.');
+          wer.status = 409; wer.konflikt = true; throw wer;
+        }
+        var wnorm = function (x) { return String(x || '').split(/\r?\n| \/ /).map(function (z) { return z.replace(/^\s*-\s+/, '').replace(/\s+/g, ' ').trim(); }).filter(Boolean).join('\n'); };
+        if (wzu && wnorm(wzu.notiz).indexOf(wnorm(wk)) >= 0) return { trocken: false, dublette: true, id: wzu.id, schon_eingetragen: true, meldung: 'Dieser Chat steht schon in der Anfrage. Es wurde nichts geändert.' };
+        if (wzu) {
+          wzu.notiz = EG.fmtDatum(t) + ' - System: Kunde hat sich erneut gemeldet (' + wherk + ', WhatsApp)\n' + wblock + (wzu.notiz ? '\n\n' + wzu.notiz : '');
+          return { trocken: false, dublette: true, id: wzu.id, aelterer_chat: false, meldung: 'Zu diesem Kunden gibt es schon eine Anfrage. Der WhatsApp-Text wurde dort ergänzt, es wurde keine zweite Anfrage angelegt.' };
+        }
+        var wn = Object.assign(demoStandard(t), { id: String(D.next++), name: wnach, vorname: String(b.vorname || '').replace(/\s+/g, ' ').trim(), verkaeufer: kuerzel, herkunft: wherk, ueber: 'WhatsApp',
+          telefon: wtel, hersteller: wf ? wf.hersteller : '', modell: wf ? wf.modell : '', typ: wf ? wf.typ : '', fahrzeugnr: wnr, notiz: wblock, anfrage_iso: t + 'T08:30:00Z', wiedervorlage: ymdPlus(t, 1) });
+        wn.nachfass_naechster = demoNachfassFeld(wn, t);
+        D.leads.push(wn);
+        return { trocken: false, dublette: false, id: wn.id, meldung: 'Die Anfrage wurde angelegt.' };
       }
       case 'entwurf': {
         // seit Paket A ohne Sperre: der Entwurf kommt immer; WhatsApp-Nummer nur bei Handy/Ausland; Fahrzeug online ja/nein/unbekannt
