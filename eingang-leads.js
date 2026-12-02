@@ -26,7 +26,7 @@
 
   var LS_MEINE = 'eg_anfragen_nur_meine';      // '1' = nur eigene und nicht zugeteilte Anfragen
   var LS_RANK = 'eg_anfragen_ranking';         // '1' = Ranking aufgeklappt, '0' = eingeklappt
-  var LS_ANRUF = 'eg_anfragen_anruf';          // { id, t }: Anfrage, bei der zuletzt auf Telefon/WhatsApp getippt wurde
+  var LS_ANRUF = 'eg_anfragen_anruf';          // { id, t, vor? }: Anfrage, bei der zuletzt auf Telefon/WhatsApp getippt wurde
   var ANRUF_MS = 30 * 60 * 1000;               // so lange gilt der Merker
   var ANRUF_WARTE_MS = 3000;                   // bleibt die Seite so lange sichtbar (PC), öffnet sich das Fenster gleich
 
@@ -402,11 +402,19 @@
     var r = lsGet(LS_ANRUF); if (!r) return null;
     try { var m = JSON.parse(r); return m && m.id && m.t ? m : null; } catch (e) { return null; }
   }
-  function anrufMerken(id) {
-    lsSet(LS_ANRUF, JSON.stringify({ id: String(id), t: Date.now() }));
+  /** vor (optional): { ergebnis, kanal } für „Kontakt erfassen“, z. B. nach Tippen auf den WhatsApp-Link. */
+  function anrufMerken(id, vor) {
+    lsSet(LS_ANRUF, JSON.stringify({ id: String(id), t: Date.now(), vor: vor || null }));
     clearTimeout(S.anrufTimer);
     // Wird die Seite nicht verdeckt (PC ohne Telefon-App), öffnet sich das Fenster nach 3 Sekunden gleich.
     S.anrufTimer = setTimeout(function () { S.anrufTimer = null; if (!document.hidden) anrufPruefen(); }, ANRUF_WARTE_MS);
+  }
+  /** Vorbelegung für „Kontakt erfassen“ dieser Anfrage aus dem Merker (nur für diese Anfrage, nur einmal, nur innerhalb von ANRUF_MS). */
+  function anrufVorbelegung(z) {
+    var m = anrufLesen();
+    if (!m || String(m.id) !== String(z.id) || Date.now() - m.t > ANRUF_MS || !m.vor) return undefined;
+    lsWeg(LS_ANRUF);
+    return m.vor;
   }
   /** Öffnet „Kontakt erfassen“ für den gemerkten Anruf, höchstens einmal. Ist schon ein Dialog offen, passiert nichts. */
   async function anrufPruefen() {
@@ -421,7 +429,7 @@
       if (!z) { lsWeg(LS_ANRUF); return; }
       if (document.querySelector('.dlg-ueber')) return;   // währenddessen ist ein anderer Dialog aufgegangen
       lsWeg(LS_ANRUF);                                    // einmalig
-      dlgKontakt(z).catch(EG.fehler);
+      dlgKontakt(z, m.vor || undefined).catch(EG.fehler);
     } finally { S.anrufLaeuft = false; }
   }
   function timerStarten() {
@@ -449,7 +457,7 @@
     var wa = waNummer(z.telefon);
     var tel = z.telefon ? h('div', { class: 'ld-zeile ld-tel' }, '☎ ',
       h('a', { href: 'tel:' + z.telefon.replace(/[^\d+]/g, ''), text: z.telefon, onclick: function () { anrufMerken(z.id); } }),
-      wa ? h('a', { class: 'ld-wa', href: 'https://wa.me/' + wa, target: '_blank', rel: 'noopener', text: 'WhatsApp', 'aria-label': 'WhatsApp an ' + z.telefon, onclick: function () { anrufMerken(z.id); } }) : null) : null;
+      wa ? h('a', { class: 'ld-wa', href: 'https://wa.me/' + wa, target: '_blank', rel: 'noopener', text: 'WhatsApp', 'aria-label': 'WhatsApp an ' + z.telefon, onclick: function () { anrufMerken(z.id, { ergebnis: 'geschrieben', kanal: 'whatsapp' }); } }) : null) : null;
     var mail = z.email ? h('div', { class: 'ld-zeile ld-tel' }, '✉ ', h('a', { href: 'mailto:' + z.email, text: z.email })) : null;
     var anlagen = z.anlagen ? h('div', { class: 'ld-zeile ld-tel' },
       /^https:\/\//i.test(String(z.sp_url || '')) ? h('a', { href: z.sp_url, target: '_blank', rel: 'noopener', text: 'Anlagen in SharePoint' }) : 'Anlagen vorhanden (in SharePoint, Link fehlt)') : null;
@@ -479,7 +487,7 @@
       z.notiz ? h('div', { class: 'ld-h3', text: 'Kontaktverlauf' }) : null,
       z.notiz ? h('div', { class: 'ld-notiz', text: z.notiz }) : null,
       h('div', { class: 'ld-aktion' },
-        h('button', { type: 'button', class: 'btn btn-primary', text: 'Kontakt erfassen', onclick: function () { dlgKontakt(z); } }),
+        h('button', { type: 'button', class: 'btn btn-primary', text: 'Kontakt erfassen', onclick: function () { dlgKontakt(z, anrufVorbelegung(z)); } }),
         kannZuteilen(z) ? h('button', { type: 'button', class: 'btn btn-ghost', text: 'Mir zuteilen', title: 'Verkäufer = ' + S.me.kuerzel, onclick: function (ev) { mirZuteilen(z, ev.currentTarget); } }) : null,
         h('button', { type: 'button', class: 'btn btn-ghost', text: 'Bearbeiten', onclick: function () { dlgBearbeiten(z); } }),
         h('button', { type: 'button', class: 'btn btn-ghost', text: 'Nachfass-Entwurf', onclick: function () { dlgEntwurf(z); } }),
@@ -1955,7 +1963,7 @@
   function kurzNotiz(n) { return n ?String(n).split(/\r?\n/).filter(function (z) { return z.trim(); }).slice(0, 6).join('\n').slice(0, 420) : ''; }
   function kopieZeile(z) { var k = Object.assign({}, z); k.notiz = kurzNotiz(z.notiz); return k; }
   function waNummer(tel) {
-    var d = String(tel || '').replace(/[^\d+]/g, '');
+    var d = String(tel || '').replace(/^(\s*(?:\+|00)\s*\d{1,3}[\s-]*)\(\s*0\s*\)/, '$1').replace(/[^\d+]/g, '');   // „+49 (0) 171 …“: die (0) nach der Ländervorwahl entfällt
     if (d.charAt(0) === '+') d = d.slice(1); else if (d.indexOf('00') === 0) d = d.slice(2); else if (d.charAt(0) === '0') d = '49' + d.slice(1);
     return /^\d{8,15}$/.test(d) ? d : '';
   }
