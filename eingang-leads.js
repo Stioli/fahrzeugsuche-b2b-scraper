@@ -1,4 +1,8 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.4, Stand 02.12.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.5, Stand 02.12.2026
+   2.5: Paket H, Stufe 1 „Kontakt-Übersicht“: an jeder geöffneten Anfrage eine Kopfzeile (letzter Kontakt mit Datum, Kanal, Ergebnis, Kürzel, „seit x Tagen“,
+   „n Nachrichten ohne Antwort“) und ein aufklappbarer Zeitstrahl aller Kontakte, neueste oben, ganz unten die ursprüngliche Anfrage. Die Einträge liefert leads_liste
+   (kontakte, kontakte_weggelassen, letzter_kontakt_eintrag, letzter_kontakt_datum, tage_seit_kontakt, ohne_antwort). Fehlt das (ältere Function), bleibt der Verlauf als Text. Fremdtext nur per textContent.
+   Nachbesserung: Kopfzeile aus einem Datum (letzter_kontakt_datum, ohne Kanal, wenn der Eintrag älter ist), „gekürzt“ am Eintrag, Knopf „Ganzen Verlauf als Text zeigen“, „… und n ältere Einträge“.
    2.4: Paket K „Antwort mit Claude“: im Nachfass-Dialog ein Feld „Stichworte (freiwillig)“ und der Knopf „Antwort mit Claude entwerfen“
    (Edge Function lead_antwort_ki, nur sichtbar, wenn deren Status „nutzbar“ meldet). Der Entwurf landet in denselben Textfeldern wie die Vorlage,
    bleibt änderbar; darunter „Bitte prüfen“ und „Rückfragen an dich“. Gesendet wird nie automatisch (wie bisher Mail-Programm/WhatsApp + „Gesendet – eintragen“).
@@ -21,7 +25,7 @@
    Diese Datei enthält KEINE Schlüssel, Listen-IDs oder Kundendaten. Es wird nie automatisch gesendet:
    WhatsApp und Mail öffnen sich nur als Entwurf bzw. als leerer Chat (wa.me / mailto).
    Im Browser (localStorage) steht nur: der Schalter „Nur meine“, ob das Ranking aufgeklappt ist, sowie Anfrage-ID und Uhrzeit des letzten Anrufs.
-   Demo (?demo=1): keine Netzaufrufe, siebzehn erfundene Anfragen, Aktionen wirken nur im Speicher. */
+   Demo (?demo=1): keine Netzaufrufe, einundzwanzig erfundene Anfragen, Aktionen wirken nur im Speicher. */
 (function () {
   'use strict';
   var EG = window.EG;
@@ -39,6 +43,8 @@
      ==================================================================== */
   var S = {
     root: null, me: null, initP: null, liste: null, sig: '', alle: null, alleAm: 0,
+    zsAuf: {},   // Paket H: Anfragen, deren Zeitstrahl aufgeklappt ist (bleibt beim Neuzeichnen)
+    zsText: {},  // Paket H: Anfragen, bei denen „Ganzen Verlauf als Text zeigen“ offen ist
     f: { schnell: 'heute', suche: '', felder: {}, offen: false, nurMeine: false, sortK: null, sortR: 'auf' }, auf: null, max: 100, box: null, zahlEl: null,
     hinweisEl: null, chipEls: [],
     kopf: null, kopfKnoepfe: [], fEls: {}, dtKnoepfe: [], resetEl: null, dbT: null,
@@ -190,6 +196,39 @@
     + '.ld-vor b{display:inline-block;min-width:96px}'
     + '.ld-vor span{white-space:pre-wrap}'
     + '.ld-toast{cursor:pointer}'
+    /* Version 2.5, Paket H: Kontakt-Übersicht (Kopfzeile + Zeitstrahl) */
+    + '.ld-zs{margin:10px 0 8px;min-width:0}'
+    + '.ld-zs-kopf{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:8px 12px;border:1px solid var(--border);border-radius:12px;background:#F4F8FD;color:var(--ink);font-family:var(--font-body);font-size:15px;text-align:left;cursor:pointer}'
+    + '.ld-zs-kopf:hover{background:#E8F0FB}'
+    + '.ld-zs-kopf:focus-visible{outline:3px solid rgba(0,123,255,.45);outline-offset:2px}'
+    + '.ld-zs-txt{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px}'
+    + '.ld-zs-titel{font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--sub)}'
+    + '.ld-zs-letzt{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center;overflow-wrap:anywhere}'
+    + '.ld-zs-pfeil{flex:none;width:22px;height:22px;color:var(--blau-dark);transition:transform .15s}'
+    + '.ld-zs-pfeil svg{width:22px;height:22px;display:block}'
+    + '.ld-zs-kopf[aria-expanded=true] .ld-zs-pfeil{transform:rotate(180deg)}'
+    + '.ld-zs .pill{white-space:normal;max-width:100%;overflow-wrap:anywhere}'
+    + '.ld-zs-koerper[hidden],.ld-zs-vollbox[hidden],.ld-zs-liste[hidden]{display:none}'
+    + '.ld-zs-liste{list-style:none;margin:10px 0 0;padding:0}'
+    + '.ld-zs-weg{font-size:14px;color:var(--ink);margin:0 0 10px;overflow-wrap:anywhere}'
+    + '.ld-zs-voll{display:block;width:100%;min-height:48px;margin:2px 0 8px;padding:8px 12px;border:1px solid var(--border);border-radius:12px;background:#fff;color:var(--blau-dark);font-family:var(--font-body);font-size:15px;font-weight:600;text-align:left;cursor:pointer}'
+    + '.ld-zs-voll:hover{background:#E8F0FB}'
+    + '.ld-zs-voll:focus-visible{outline:3px solid rgba(0,123,255,.45);outline-offset:2px}'
+    + '.ld-zs-voll[aria-expanded=true]{background:#E8F0FB}'
+    + '.ld-zs-hinweis{font-size:14px;color:var(--ink);margin:0 0 6px;overflow-wrap:anywhere}'
+    + '.ld-zs-gek{display:inline-block;font-size:13px;font-weight:700;padding:1px 8px;border-radius:999px;background:#EEF1F5;color:var(--ink)}'
+    + '.ld-zs-vollbox .ld-notiz{color:var(--ink);overflow-wrap:anywhere}'
+    + '.ld-zs-e{position:relative;display:grid;grid-template-columns:32px minmax(0,1fr);gap:0 10px;padding:0 0 12px}'
+    + '.ld-zs-e::before{content:"";position:absolute;left:15px;top:34px;bottom:2px;width:2px;background:var(--border)}'
+    + '.ld-zs-e:last-child::before{display:none}'
+    + '.ld-zs-sym{width:32px;height:32px;border-radius:50%;background:#E8F0FB;color:var(--blau-dark);display:flex;align-items:center;justify-content:center}'
+    + '.ld-zs-sym svg{width:18px;height:18px}'
+    + '.ld-zs-e.system .ld-zs-sym,.ld-zs-e.notiz .ld-zs-sym{background:#EEF1F5;color:var(--sub)}'
+    + '.ld-zs-e.ursprung .ld-zs-sym{background:var(--blau);color:#fff}'
+    + '.ld-zs-kz{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center;min-height:32px;font-size:14px}'
+    + '.ld-zs-datum{font-weight:700}'
+    + '.ld-zs-wer{color:var(--sub)}'
+    + '.ld-zs-text{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}'
     /* Version 2.3, Handy (unter 900 px): Reihenfolge im Reiter per CSS-order. Oben „+ Neue Anfrage“, dann Suche, Schnellfilter, Zähler, Liste;
        Aktualisieren, Benachrichtigungen, Test-Pop-up, Push-Hinweis, Ranking und „Filter nach Feldern“ darunter. Das Ranking wird zu Karten (kein Seitwärtsrollen). */
     + '@media (max-width:899px){.ld-root{display:flex;flex-direction:column}.ld-root > *{min-width:0}'
@@ -486,6 +525,108 @@
   /* ====================================================================
      Darstellung
      ==================================================================== */
+  /* ---------- Paket H: Kontakt-Übersicht ---------- */
+  var ZS_KANAL = { telefon: 'Telefon', mail: 'Mail', whatsapp: 'WhatsApp', besuch: 'Besuch', termin: 'Termin', system: 'System', notiz: 'Notiz' };
+  var ZS_ERG = { erreicht: ['erreicht', 'gruen'], nicht_erreicht: ['nicht erreicht', 'grau'], geschrieben: ['geschrieben, wartet auf Antwort', ''],
+    angebot: ['Angebot geschickt', ''], termin: ['Termin vereinbart', 'gruen'], kein_interesse: ['kein Interesse', 'grau'] };
+  var ZS_PFAD = {
+    telefon: 'M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z',
+    mail: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M22 6l-10 7L2 6',
+    whatsapp: 'M21 11.5a8.4 8.4 0 0 1-12.5 7.3L3 21l1.8-5.3A8.4 8.4 0 1 1 21 11.5z',
+    besuch: 'M3 11l9-8 9 8 M5 9.5V21h14V9.5 M10 21v-6h4v6',
+    termin: 'M3 5h18v16H3z M3 10h18 M8 3v4 M16 3v4',
+    system: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 11v5 M12 8h.01',
+    notiz: 'M14 3H6v18h12V7z M14 3v4h4 M9 12h6 M9 16h6',
+    pfeil: 'M6 9l6 6 6-6'
+  };
+  /** Inline-SVG (nur Linien, Farbe von der Schrift). Rein dekorativ: der Kanal steht immer auch als Text daneben. */
+  function zsSymbol(name) {
+    var ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2');
+    s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('focusable', 'false');
+    p.setAttribute('d', ZS_PFAD[name] || ZS_PFAD.notiz); s.appendChild(p);
+    return s;
+  }
+  function zsTage(n) { return n === 0 ? 'heute' : 'seit ' + n + (n === 1 ? ' Tag' : ' Tagen'); }
+  function zsKanalText(e) {
+    var kn = ZS_KANAL[e.kanal] || 'Notiz';
+    if (e.ursprung) return 'Ursprüngliche Anfrage' + (e.kanal !== 'notiz' ? ' · ' + kn : '');
+    if (e.art === 'anfrage') return 'Anfrage' + (e.kanal !== 'notiz' ? ' · ' + kn : '');
+    return kn;
+  }
+  /** Ein Eintrag des Zeitstrahls. Alle Texte vom Server nur per textContent (h mit text:). */
+  function zsEintrag(e) {
+    var erg = ZS_ERG[e.ergebnis], kanal = ZS_KANAL[e.kanal] ? e.kanal : 'notiz';
+    return h('li', { class: 'ld-zs-e ' + kanal + (e.ursprung ? ' ursprung' : '') },
+      h('span', { class: 'ld-zs-sym' }, zsSymbol(kanal)),
+      h('div', { style: 'min-width:0' },
+        h('div', { class: 'ld-zs-kz' },
+          h('span', { class: 'ld-zs-datum', text: e.datum ? EG.fmtDatum(e.datum) : 'ohne Datum' }),
+          h('span', { text: zsKanalText(e) }),
+          erg ? EG.pill(erg[0], erg[1]) : null,
+          e.kuerzel ? h('span', { class: 'ld-zs-wer', text: 'von ' + e.kuerzel }) : null,
+          e.gekuerzt ? h('span', { class: 'ld-zs-gek', text: 'gekürzt' }) : null),
+        e.text ? h('div', { class: 'ld-zs-text', text: e.text }) : null));
+  }
+  /** Kopfzeile + aufklappbarer Zeitstrahl. Ohne kontakte vom Server (ältere Function): der Verlauf wie bisher als Text.
+      Kopfzeile: Datum und „seit x Tagen“ kommen immer vom selben Tag (letzter_kontakt_datum, sonst Datum des Eintrags). Ist der Eintrag älter als dieses Datum,
+      fehlt er im Zeitstrahl: dann nur Datum und Tage, ohne Kanal und Ergebnis. */
+  function kontaktBlock(z) {
+    var l = z.letzter_kontakt_eintrag, n = Number(z.ohne_antwort) || 0;
+    var datum = z.letzter_kontakt_datum || (l && l.datum) || '';
+    if (!Array.isArray(z.kontakte) || !(z.kontakte.length || datum)) {
+      return z.notiz ? [h('div', { class: 'ld-h3', text: 'Kontaktverlauf' }), h('div', { class: 'ld-notiz', text: z.notiz })] : null;
+    }
+    var tage = typeof z.tage_seit_kontakt === 'number' ? z.tage_seit_kontakt
+      : (datum ? Math.max(0, Math.round((new Date(heuteBerlin()) - new Date(datum)) / 86400000)) : null);
+    var mitEintrag = !!(l && l.datum && l.datum >= datum);   // Eintrag gehört zum angezeigten Datum
+    var id = 'ld-zs-' + String(z.id).replace(/[^\w-]/g, '');
+    var auf = !!S.zsAuf[z.id], textAuf = !!S.zsText[z.id];
+    var weg = Number(z.kontakte_weggelassen) || 0;
+    var textId = id + '-text';
+    var textBox = h('div', { class: 'ld-zs-vollbox', id: textId, hidden: !textAuf },
+      z.notiz_kurz ? h('div', { class: 'ld-zs-hinweis', text: 'Nur die Kurzfassung. Den ganzen Verlauf zeigt die Liste nach dem Aktualisieren.' }) : null,
+      z.notiz ? h('div', { class: 'ld-notiz', text: z.notiz }) : h('div', { class: 'ld-zs-hinweis', text: 'Kein Verlaufstext vorhanden.' }));
+    var textKnopf = h('button', {
+      type: 'button', class: 'ld-zs-voll', 'aria-expanded': textAuf ? 'true' : 'false', 'aria-controls': textId, text: 'Ganzen Verlauf als Text zeigen',
+      onclick: function () {
+        var an = textKnopf.getAttribute('aria-expanded') !== 'true';
+        textKnopf.setAttribute('aria-expanded', an ? 'true' : 'false'); textBox.hidden = !an;
+        if (an) S.zsText[z.id] = true; else delete S.zsText[z.id];
+      }
+    });
+    var liste = h('ol', { class: 'ld-zs-liste', 'aria-label': 'Alle Kontakte, neueste oben' }, z.kontakte.map(zsEintrag));
+    var koerper = h('div', { class: 'ld-zs-koerper', id: id, hidden: !auf },
+      z.kontakte.length ? liste : null,
+      weg > 0 ? h('div', { class: 'ld-zs-weg', text: '… und ' + weg + (weg === 1 ? ' älterer Eintrag' : ' ältere Einträge') + ' – siehe „Ganzen Verlauf als Text zeigen“.' }) : null,
+      textKnopf, textBox);
+    var erg = mitEintrag && ZS_ERG[l.ergebnis];
+    var letzt = datum
+      ? h('span', { class: 'ld-zs-letzt' },
+          h('b', { text: EG.fmtDatum(datum) }),
+          mitEintrag ? h('span', { text: ZS_KANAL[l.kanal] || 'Notiz' }) : null,
+          erg ? EG.pill(erg[0], erg[1]) : null,
+          !erg && mitEintrag && l.art === 'notiz' && l.text ? h('span', { class: 'ld-zs-wer', text: '„' + String(l.text).split('\n')[0].slice(0, 60) + (String(l.text).split('\n')[0].length > 60 ? ' …' : '') + '“' }) : null,   // Handeintrag ohne Ergebnis: der geschriebene Text statt „erreicht“
+          mitEintrag && l.kuerzel ? h('span', { class: 'ld-zs-wer', text: 'von ' + l.kuerzel }) : null,
+          tage !== null ? h('span', { class: 'ld-zs-wer', text: zsTage(tage) }) : null)
+      : h('span', { class: 'ld-zs-letzt', text: 'Noch kein Kontakt' });
+    var pfeil = h('span', { class: 'ld-zs-pfeil', 'aria-hidden': 'true' }, zsSymbol('pfeil'));
+    var kopf = h('button', {
+      type: 'button', class: 'ld-zs-kopf', 'aria-expanded': auf ? 'true' : 'false', 'aria-controls': id,
+      onclick: function () {
+        var an = kopf.getAttribute('aria-expanded') !== 'true';
+        kopf.setAttribute('aria-expanded', an ? 'true' : 'false'); koerper.hidden = !an;
+        if (an) S.zsAuf[z.id] = true; else delete S.zsAuf[z.id];
+      }
+    },
+      h('span', { class: 'ld-zs-txt' },
+        h('span', { class: 'ld-zs-titel', text: 'Letzter Kontakt · ' + (z.kontakte.length + weg) + (z.kontakte.length + weg === 1 ? ' Eintrag' : ' Einträge') }),
+        letzt,
+        n > 0 ? h('span', {}, EG.pill(n + (n === 1 ? ' Nachricht' : ' Nachrichten') + ' ohne Antwort', 'gold')) : null),
+      pfeil);
+    return h('div', { class: 'ld-zs' }, kopf, koerper);
+  }
+
   function karte(z, hell) {
     var fzg = [z.hersteller, z.modell].filter(Boolean).join(' ') || 'Fahrzeug unbekannt';
     var fzgEl = z.fahrzeugnr
@@ -530,8 +671,7 @@
       h('div', { class: 'ld-pills' }, pills),
       tel, mail, anlagen,
       kv.length ? h('dl', { class: 'kv ld-kv' }, kv) : null,
-      z.notiz ? h('div', { class: 'ld-h3', text: 'Kontaktverlauf' }) : null,
-      z.notiz ? h('div', { class: 'ld-notiz', text: z.notiz }) : null,
+      kontaktBlock(z),
       h('div', { class: 'ld-aktion' },
         h('button', { type: 'button', class: 'btn btn-primary', text: 'Kontakt erfassen', onclick: function () { dlgKontakt(z, anrufVorbelegung(z)); } }),
         kannZuteilen(z) ? h('button', { type: 'button', class: 'btn btn-ghost', text: 'Mir zuteilen', title: 'Verkäufer = ' + S.me.kuerzel, onclick: function (ev) { mirZuteilen(z, ev.currentTarget); } }) : null,
@@ -1966,7 +2106,7 @@
   });
 
   /* ====================================================================
-     DEMO: siebzehn erfundene Anfragen, nur im Speicher
+     DEMO: einundzwanzig erfundene Anfragen, nur im Speicher
      ==================================================================== */
   var D = null;
   // Auswahlwerte wie in der echten Lead Liste; Kürzel sind erfunden (M3 gilt als ausgeschieden = nicht zugeteilt)
@@ -1993,7 +2133,7 @@
       letzter_kontakt: '', letzter_kontakt_zeit: '', besprochen: '', naechster_schritt: '', termin_am: '', erste_reaktion: '', nicht_erreicht_folge: 0,
       nachfass_anzahl: 0, nachfass_beginn: '', nachfass_naechster: null, reaktion_min: null };
   }
-  /** Siebzehn erfundene Anfragen, jede zeigt eine andere Anzeige: neu, überfällig, heute, Alt, Termin, dritter Versuch, Anlage, nicht zugeteilt … */
+  /** Einundzwanzig erfundene Anfragen, jede zeigt eine andere Anzeige: neu, überfällig, heute, Alt, Termin, dritter Versuch, Anlage, nicht zugeteilt … */
   /** Fortlaufender Zeitstempel für „geaendert“ (jede Änderung gibt einen neuen). */
   var demoTick = 0;
   function demoStempel() { demoTick++; return new Date(Date.now() + demoTick).toISOString(); }
@@ -2081,6 +2221,35 @@
       // nur Mail, keine Telefonnummer (im Nachfass-Dialog kein WhatsApp)
       mk(9016, { name: 'Nurmail', vorname: 'Nina', verkaeufer: 'M2', status: '2 Kontakt', herkunft: 'Website', ueber: 'E-Mail', email: 'nina.nurmail@beispiel.example', fahrzeugnr: '900003', anfrage: T(-2), wiedervorlage: T(1), reaktion_min: 20,
         letzter_kontakt: T(-2), letzter_kontakt_zeit: '10:00', besprochen: 'Rückfragen per Mail', naechster_schritt: 'Mail' }),
+      // Kontakt-Übersicht (Paket H): alle Kanäle, Handeintrag, erneute Meldung, zwei Nachrichten ohne Antwort
+      mk(9018, { name: 'Zeitstrahl', vorname: 'Zora', verkaeufer: 'M1', status: '2 Kontakt', herkunft: 'mobile.de', ueber: 'E-Mail', email: 'zora.zeitstrahl@beispiel.example', telefon: '0171 0000018', fahrzeugnr: '900001', anfrage: T(-30), wiedervorlage: T(1), reaktion_min: 35,
+        letzter_kontakt: T(-1), letzter_kontakt_zeit: '11:15', besprochen: 'Mail geschrieben, wartet auf Antwort', naechster_schritt: 'Wartet auf Kunde', nachfass_anzahl: 2, nachfass_beginn: T(-8),
+        notiz: EG.fmtDatum(T(-1)) + ' - M1: geschrieben, wartet auf Antwort\n- Kanal: Mail\n- Mail geschrieben, wartet auf Antwort\n- Weiter: Wartet auf Kunde\n\n'
+          + EG.fmtDatum(T(-8)) + ' - M1: Angebot geschickt\n- per WhatsApp\n\n'
+          + EG.fmtDatum(T(-12)) + ' - M1: Kunde erreicht\n- will Probefahrt am Samstag, <b>Finanzierung</b> prüfen & Inzahlungnahme klären\n- Weiter: Termin\n\n'
+          + EG.fmtDatum(T(-13)) + ' - M1: nicht erreicht\n- Mailbox\n\n'
+          + EG.fmtDatum(T(-14)) + ' - M1: Termin vereinbart\n- Termin: ' + EG.fmtDatum(T(-12)) + ' 10:00 Uhr\n\n'
+          + EG.fmtDatum(T(-15)) + ' - M1: geändert: Modell, Typ\n\n'
+          + EG.fmtDatum(T(-20)) + ' - System: Kunde hat sich erneut gemeldet (mobile.de, E-Mail)\n\n'
+          + EG.fmtDatum(T(-30)) + ' - Anfrage mobile.de per E-Mail\n- Kunde: "Ist der Wagen noch da? Bitte um Rückruf."' }),
+      // Kontakt-Übersicht (Paket H, Nachbesserung): Spalte „letzter Kontakt“ neuer als der jüngste Eintrag im Verlauf (nur Datum und Tage in der Kopfzeile)
+      mk(9019, { name: 'Widerspruch', vorname: 'Willi', verkaeufer: 'M2', status: '2 Kontakt', herkunft: 'AutoScout24', ueber: 'Telefon', telefon: '0711 0000019', fahrzeugnr: '900002', anfrage: T(-40), wiedervorlage: T(2), reaktion_min: 25,
+        letzter_kontakt: T(-1), letzter_kontakt_zeit: '09:30', besprochen: 'Rückruf zugesagt', naechster_schritt: 'Rückruf',
+        notiz: EG.fmtDatum(T(-20)) + ' angerufen\n\n' + EG.fmtDatum(T(-21)) + ' - M2: Kunde erreicht nicht\n\n' + EG.fmtDatum(T(-22)) + ' - M2: kein Interesse an Finanzierung\n- Kanal: Mail\n\n'
+          + EG.fmtDatum(T(-40)) + ' - Anfrage AS24 per Telefon\n- Kunde: "Bitte um Rückruf"' }),
+      // Kontakt-Übersicht (Paket H, Nachbesserung): 46 Einträge (Grenze 40: „… und 6 ältere Einträge“), ein sehr langer Eintrag (gekürzt)
+      mk(9020, { name: 'Langverlauf', vorname: 'Lena', verkaeufer: 'M1', status: '2 Kontakt', herkunft: 'mobile.de', ueber: 'E-Mail', email: 'lena.langverlauf@beispiel.example', fahrzeugnr: '900001', anfrage: T(-60), wiedervorlage: T(1), reaktion_min: 40,
+        letzter_kontakt: T(-1), letzter_kontakt_zeit: '13:00', besprochen: 'Kunde erreicht', naechster_schritt: 'Weiter', nachfass_anzahl: 0, nachfass_beginn: '',
+        notiz: (function () {
+          var a = [EG.fmtDatum(T(-1)) + ' - M1: Kunde erreicht\n- ' + 'Langer Gesprächsbericht mit vielen Einzelheiten zu Preis, Finanzierung und Übergabe. '.repeat(30)];
+          for (var i = 2; i <= 45; i++) a.push(EG.fmtDatum(T(-i)) + ' - M1: ' + (i % 3 === 0 ? 'Kunde erreicht\n- Gespräch Nr. ' + i : i % 3 === 1 ? 'geschrieben, wartet auf Antwort\n- Kanal: Mail' : 'nicht erreicht'));
+          a.push(EG.fmtDatum(T(-60)) + ' - Anfrage mobile.de per E-Mail\n- Kunde: "Ist der Wagen noch da?"');
+          return a.join('\n\n');
+        })() }),
+      // Handeintrag mit Telefon-Wort (Stichwort-Schalter an): Telefon-Symbol, Kopfzeile „Telefon“ plus der geschriebene Text, kein Ergebnis
+      mk(9021, { name: 'Handnotiz', vorname: 'Hanna', verkaeufer: 'M1', status: '2 Kontakt', herkunft: 'Kleinanzeigen', ueber: 'Telefon', telefon: '0711 0000021', fahrzeugnr: '900003', anfrage: T(-5), wiedervorlage: T(2), reaktion_min: 30,
+        letzter_kontakt: T(-2), letzter_kontakt_zeit: '', besprochen: 'angerufen', naechster_schritt: 'Rückruf',
+        notiz: EG.fmtDatum(T(-2)) + ' - M1: angerufen, Kunde meldet sich nach dem Urlaub' + String.fromCharCode(10, 10) + EG.fmtDatum(T(-5)) + ' - Anfrage Kleinanzeigen per Telefon' }),
       // verkauft (zählt im Ranking bei „Verkauft“)
       mk(9017, { name: 'Gekauft', vorname: 'Gisela', verkaeufer: 'M1', status: '6 Verkauft', herkunft: 'Showroom', ueber: 'Vor Ort', telefon: '0711 0000017', fahrzeugnr: '900004', anfrage: T(-9), wiedervorlage: T(-2), reaktion_min: 15,
         letzter_kontakt: T(-2), letzter_kontakt_zeit: '16:00', besprochen: 'Kaufvertrag unterschrieben', naechster_schritt: '' })
@@ -2091,7 +2260,82 @@
   EG.demoKonflikt = function (id) { demoStart(); var z = D.leads.filter(function (x) { return x.id === String(id); })[0]; if (z) { z.geaendert = demoStempel(); z.besprochen = 'von jemand anderem geändert (Demo)'; } return !!z; };
   EG.demoNeueAnfrage = async function () { if (EG.demo) { await demoApi('demo_neu', {}); await laden(true); } };
   function kurzNotiz(n) { return n ?String(n).split(/\r?\n/).filter(function (z) { return z.trim(); }).slice(0, 6).join('\n').slice(0, 420) : ''; }
+  /** Nur Demo (Paket H): baut aus dem Verlaufstext dieselben Felder, die leads_liste liefert (kontakte, letzter_kontakt_eintrag, tage_seit_kontakt, ohne_antwort).
+      Ein kleiner Nachbau für die Demo-Texte, nicht der echte Parser. Mit ?altserver=1 fehlen die Felder (so sieht die App eine ältere Function). */
+  /** Demo-Nachbau von hatTelefonWort (lead_felder.ts, Schalter HAND_STICHWORT_TELEFON = true): eindeutiges Telefon-Wort, nicht verneint. */
+  function demoTelWort(text) {
+    var re = /(?:^|[^a-zäöüß])(angerufen|telefoniert|telefonat|anruf|rückruf|rueckruf|telefonisch|tel\.)(?![a-zäöüß])/gi, m;
+    while ((m = re.exec(text)) !== null) {
+      var a = m.index + m[0].length - m[1].length;
+      if (!/(?:^|[^a-zäöüß])(?:nicht|kein|keine|keinen|keinem|ohne)\s+$/i.test(text.slice(Math.max(0, a - 12), a))) return true;
+      re.lastIndex = a + m[1].length;
+    }
+    return false;
+  }
+  function demoUebersicht(z) {
+    if (/[?&]altserver=1/.test(location.search)) return {};
+    var t = heuteBerlin(), roh = [], akt = null;
+    var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    String(z.notiz || '').split(/\r?\n/).forEach(function (zeile) {
+      var s = zeile.trim(); if (!s) { akt = null; return; }
+      var m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})\s*/.exec(s);
+      if (m) {
+        var rest = s.slice(m[0].length).replace(/^[-–—]\s*/, ''), k = /^([A-ZÄÖÜ][A-ZÄÖÜ0-9]{1,2}):\s*/.exec(rest);
+        akt = { datum: m[3] + '-' + p2(+m[2]) + '-' + p2(+m[1]), kuerzel: k ? k[1] : '', kopf: k ? rest.slice(k[0].length) : rest, folge: [] }; roh.push(akt);
+      } else if (akt) akt.folge.push(s.replace(/^-\s*/, ''));
+      else { akt = { datum: '', kuerzel: '', kopf: s, folge: [] }; roh.push(akt); }
+    });
+    var ERG = [['nicht_erreicht', /^nicht erreicht/i], ['erreicht', /^Kunde erreicht/i], ['termin', /^Termin vereinbart/i], ['angebot', /^Angebot geschickt/i],
+      ['kein_interesse', /^kein Interesse/i], ['geschrieben', /^(?:(?:E-)?Mail |WhatsApp )?geschrieben, wartet auf Antwort/i]];
+    var eintraege = roh.map(function (r) {
+      var e = { datum: r.datum, kanal: 'notiz', ergebnis: '', kuerzel: r.kuerzel, text: '', art: 'notiz', kontakt: !!r.datum && r.datum <= t, ursprung: false, gekuerzt: false };
+      var zeilen = r.folge.slice(), kopf = r.kopf;
+      var kanalZeile = function () {   // ausdrückliche Zeile „Kanal: Mail|WhatsApp“ gewinnt und steht dann nicht im Text
+        var i = zeilen.findIndex(function (x) { return /^Kanal:\s*(Mail|E-?Mail|WhatsApp)$/i.test(x); });
+        if (i < 0) return;
+        e.kanal = /whatsapp/i.test(zeilen[i]) ? 'whatsapp' : 'mail'; zeilen.splice(i, 1);
+      };
+      if (/^System:/i.test(kopf)) { e.art = 'system'; e.kanal = 'system'; e.kuerzel = ''; e.kontakt = false; kopf = kopf.replace(/^System:\s*/i, ''); }
+      else if (/^geändert:/i.test(kopf)) { e.art = 'system'; e.kanal = 'system'; e.kontakt = false; }
+      else if (/^Anfrage/i.test(kopf)) {
+        e.art = 'anfrage'; e.kontakt = false;
+        var w = /\bper\s+(Telefon|E-?Mail|Mail|WhatsApp)\b/i.exec(kopf);
+        if (w) e.kanal = /telefon/i.test(w[1]) ? 'telefon' : /whatsapp/i.test(w[1]) ? 'whatsapp' : 'mail';
+      } else {
+        var treffer = null;
+        for (var i = 0; i < ERG.length && !treffer; i++) {
+          var mm = ERG[i][1].exec(kopf);
+          if (mm && /^\s*(?:$|[.,;:!?–—-])/.test(kopf.slice(mm[0].length))) treffer = [ERG[i][0], mm[0].length];   // nur bei exakter Überschrift
+        }
+        if (treffer) {
+          e.ergebnis = treffer[0]; e.art = 'kontakt';
+          if (e.ergebnis === 'erreicht' || e.ergebnis === 'nicht_erreicht') e.kanal = 'telefon';
+          else if (e.ergebnis === 'termin') e.kanal = 'termin';
+          else { var pw = /\bper\s+(E-?Mail|Mail|WhatsApp)\b/i.exec(zeilen.join(' ')); if (pw) e.kanal = /whatsapp/i.test(pw[1]) ? 'whatsapp' : 'mail'; }
+          kanalZeile();
+          kopf = kopf.slice(treffer[1]).replace(/^[\s:;,.!?–—-]+/, '');
+        } else { kanalZeile(); if (e.kanal === 'notiz' && demoTelWort([kopf].concat(zeilen).join('\n'))) e.kanal = 'telefon'; }
+      }
+      e.text = [kopf].concat(zeilen).filter(Boolean).join('\n');
+      if (e.text.length > 1500) { e.text = e.text.slice(0, 1500).replace(/\s+$/, '') + ' …'; e.gekuerzt = true; }
+      return e;
+    });
+    var u = -1; eintraege.forEach(function (e, i) { if (e.art === 'anfrage' && (u < 0 || e.datum <= eintraege[u].datum)) u = i; });   // Ursprung: kleinstes Datum, bei Gleichstand die unterste
+    if (u >= 0) { eintraege[u].ursprung = true; eintraege.push(eintraege.splice(u, 1)[0]); }
+    var letzter = eintraege.filter(function (e) { return e.kontakt; })[0] || null;
+    var ld = z.letzter_kontakt || '', ed = letzter ? letzter.datum : '', datum = ld > ed ? ld : ed;
+    var kontakte = eintraege;   // höchstens 40: die neuesten, der Ursprung bleibt dabei
+    if (eintraege.length > 40) {
+      var ur = eintraege[eintraege.length - 1].ursprung ? eintraege[eintraege.length - 1] : null;
+      kontakte = eintraege.slice(0, ur ? 39 : 40); if (ur) kontakte.push(ur);
+    }
+    return { kontakte: kontakte, kontakte_weggelassen: eintraege.length - kontakte.length, letzter_kontakt_eintrag: letzter, letzter_kontakt_datum: datum,
+      ohne_antwort: z.nachfass_anzahl || 0, tage_seit_kontakt: datum ? Math.max(0, Math.round((new Date(t) - new Date(datum)) / 86400000)) : null };
+  }
+  function demoMit(z) { return Object.assign({}, z, demoUebersicht(z)); }
   function kopieZeile(z) { var k = Object.assign({}, z); k.notiz = kurzNotiz(z.notiz); return k; }
+  /** Einzelabruf wie leads_api „lead“: Kurzfassung in notiz, dazu nur die Kontakt-Felder und notiz_kurz. */
+  function demoEinzel(z) { return Object.assign(kopieZeile(z), demoUebersicht(z), { notiz_kurz: true }); }
   function waNummer(tel) {
     var d = String(tel || '').replace(/^(\s*(?:\+|00)\s*\d{1,3}[\s-]*)\(\s*0\s*\)/, '$1').replace(/[^\d+]/g, '');   // „+49 (0) 171 …“: die (0) nach der Ländervorwahl entfällt
     if (d.charAt(0) === '+') d = d.slice(1); else if (d.indexOf('00') === 0) d = d.slice(2); else if (d.charAt(0) === '0') d = '49' + d.slice(1);
@@ -2147,8 +2391,8 @@
         neuOhne.sort(function (a, c) { return c.anfrage.localeCompare(a.anfrage); });
         return { heute: t, faellig: faellig.map(kopieZeile), neu_ohne_verkaeufer: neuOhne.map(kopieZeile) };
       }
-      case 'lead': return { lead: kopieZeile(finde(b.id)) };
-      case 'alle': return { leads: D.leads.map(function (x) { return Object.assign({}, x); }) };
+      case 'lead': return { lead: demoEinzel(finde(b.id)) };
+      case 'alle': return { leads: D.leads.map(demoMit) };
       case 'bearbeiten': {
         var bz = finde(b.id), namen = [];
         demoStandPruefen(bz, b.stand);
@@ -2159,7 +2403,7 @@
         });
         bz.notiz = EG.fmtDatum(t) + ' - ' + kuerzel + ': geändert: ' + namen.join(', ') + (bz.notiz ? '\n\n' + bz.notiz : '');
         bz.geaendert = demoStempel();
-        return { trocken: false, id: bz.id, gespeichert: namen, lead: Object.assign({}, bz) };
+        return { trocken: false, id: bz.id, gespeichert: namen, lead: demoMit(bz) };
       }
       case 'demo_neu': {
         var dn = Object.assign(demoStandard(t), { id: String(D.next++), name: 'Neukunde', vorname: 'Nora', herkunft: 'AutoScout24', ueber: 'E-Mail', telefon: '0711 0000099', hersteller: 'Kia', modell: 'Sportage 1.6 Demo', fahrzeugnr: '900002', notiz: 'Demo: gerade eingegangen.', anfrage_iso: t + 'T08:30:00Z', wiedervorlage: ymdPlus(t, 1) });
@@ -2226,7 +2470,7 @@
           [ruhend ? 'Ruhend: kein Nachfassen mehr von uns aus' : (b.schritt ? 'Weiter: ' + b.schritt : ''), e !== 'kein_interesse' && z.wiedervorlage ? 'Nächster Kontakt: ' + EG.fmtDatum(z.wiedervorlage) : '']));
         z.notiz = nb + (z.notiz ? '\n\n' + z.notiz : '');
         z.geaendert = demoStempel();
-        return { trocken: false, id: z.id, gespeichert: ['demo'], lead: Object.assign({}, z) };
+        return { trocken: false, id: z.id, gespeichert: ['demo'], lead: demoMit(z) };
       }
       case 'neu': {
         if (!String(b.name || '').trim()) throw new Error('Name fehlt');
