@@ -33,6 +33,10 @@ img{max-width:100%}
 .kopf{background:var(--blau);color:#fff}
 .kopf-in{max-width:1100px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .kopf h1{font-size:20px;font-weight:700;color:#fff}
+.kopf-titel{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.kopf-ver{background:#fff;color:var(--ink);border-radius:999px;padding:3px 10px;font-family:var(--font-body);font-size:13px;font-weight:600;white-space:nowrap}
+.kopf-neu{background:#fff;color:var(--ink);border:2px solid var(--ink);border-radius:999px;padding:0 14px;min-height:44px;font-family:var(--font-body);font-size:14px;font-weight:700;cursor:pointer}
+.kopf-neu:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .kopf-user{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .kopf-name{background:#fff;color:var(--ink);border:none;border-radius:999px;padding:0 14px;min-height:44px;font-family:var(--font-body);font-size:15px;font-weight:600;cursor:pointer;max-width:55vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kopf-name:disabled{cursor:default}

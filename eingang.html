@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 <!-- Version an JS/CSS (?v=…) bei jeder Veröffentlichung hochzählen, sonst laden Browser alte Dateien aus dem Zwischenspeicher. -->
-<link rel="stylesheet" href="eingang.css?v=3.1">
+<link rel="stylesheet" href="eingang.css?v=3.2">
 <link rel="stylesheet" href="verkauf.css?v=4.7">
 <!-- feste Version von supabase-js (wie im Dashboard, nur nicht "@2" schwimmend) -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -91,7 +91,12 @@
   <div class="sticky-kopf">
     <header class="kopf">
       <div class="kopf-in">
-        <h1>Stieber-App</h1>
+        <div class="kopf-titel">
+          <h1>Stieber-App</h1>
+          <!-- App-Version: bei jeder Veröffentlichung hier UND in version.json hochzählen (gleicher Wert). -->
+          <span class="kopf-ver" id="app-version" data-version="4.14" title="Version der geladenen App">Version 4.14 · 02.12.2026</span>
+          <button class="kopf-neu" id="app-neu" type="button" hidden>Neue Version da – neu laden</button>
+        </div>
         <div class="kopf-user">
           <button class="kopf-name" id="btn-name" type="button" title="Name ändern"></button>
           <button class="btn btn-klein" id="btn-logout" type="button">Abmelden</button>
@@ -176,5 +181,29 @@
 <script src="eingang-kunden.js?v=1.3"></script>   <!-- Reiter Kunden (Etappe 1b, K1): Kontaktdaten und Fahrzeuge je Kunde -->
 <link rel="stylesheet" href="eingang-fahrzeuge.css?v=1.3">
 <script>EG.start();</script>
+<script>
+/* Versionsanzeige im Kopf: vergleicht die geladene Seite mit version.json (immer frisch vom Server).
+   Gleich -> "aktuell"; anders -> Knopf "Neue Version da – neu laden". Ohne Netz bleibt nur die Nummer stehen. */
+(function () {
+  var el = document.getElementById('app-version'), knopf = document.getElementById('app-neu');
+  if (!el || !knopf || !window.fetch) return;
+  var hier = el.getAttribute('data-version'), grund = el.textContent, zuletzt = 0;
+  knopf.addEventListener('click', function () { location.reload(); });
+  function pruefen() {
+    if (Date.now() - zuletzt < 5 * 60 * 1000) return;
+    zuletzt = Date.now();
+    fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (!j || !j.version) return;
+        if (String(j.version) === hier) { el.textContent = grund + ' · aktuell'; knopf.hidden = true; }
+        else { el.textContent = grund; knopf.textContent = 'Neue Version ' + String(j.version).slice(0, 12) + ' da – neu laden'; knopf.hidden = false; }
+      })
+      .catch(function () { /* kein Netz: Nummer bleibt stehen */ });
+  }
+  pruefen();
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) pruefen(); });
+})();
+</script>
 </body>
 </html>
