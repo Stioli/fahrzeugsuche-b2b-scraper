@@ -1,4 +1,7 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.7, Stand 05.12.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.8, Stand 05.12.2026
+   2.8: Paket D „Termine“ (lead_senden termin_*): Termin mit Art und Verkäufer speichern (crm.termin, TerminAm bleibt), „Speichern und bestätigen“ öffnet N11a mit
+   Kalenderdatei, Schnellfilter „Termine heute / morgen / Woche“ mit Status bestätigt/erinnert, „Erschienen“ / „Nicht erschienen“ (N8 / N9), Termin ohne Eintrag am
+   Folgetag in „Heute dran“, Aufgabe „in Zeitmechanik eintragen“ zum Abhaken, Termin verschieben (N25 B) und absagen (N25 A). Nur mit lead_senden.
    2.7: Paket C9 „Nachricht an den Kunden“ (lead_senden, VERTRAG-C Abschnitt 9): Knopf „Nachricht schreiben“ statt „Nachfass-Entwurf“, nur wenn lead_senden
    auf „status“ antwortet und der Schalter nicht „aus“ ist (sonst bleibt der heutige Dialog). Dialog in fester Reihenfolge: Sperren/Hinweise, Lage und Vorlage,
    Kanal, Angaben, Text, Claude (ohne_signatur), eigene Anhänge (Bilder auf 1600 px, JPEG 0,8; höchstens 3 Dateien, zusammen 1 MB), Vorschau im iframe mit sandbox
@@ -346,6 +349,147 @@
     return berlinYmd(d) + 'T' + d.toLocaleTimeString('sv-SE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }).slice(0, 5);
   }
   function wochentag(ymd) { return new Date(ymd + 'T12:00:00Z').toLocaleDateString('de-DE', { weekday: 'long', timeZone: 'UTC' }); }
+
+  /* ====================================================================
+     Paket D „Termine“ (lead_senden: termin_speichern, termine_liste, termin_status, termin_verschieben, termin_absagen, termin_zm).
+     Reine Hilfen (gleiche Regeln wie _shared/lead_termin.ts) und Zustand S.termine. Alles nur, wenn lead_senden antwortet (sendenDa()).
+     ==================================================================== */
+  var TD_ART = { probefahrt: 'Probefahrt', besichtigung: 'Besichtigung', beratung: 'Beratung', telefontermin: 'Telefontermin', abholung: 'Abholung', auslieferung: 'Auslieferung', zulassung: 'Zulassung', sonstiges: 'Termin' };
+  var TD_ART_DIALOG = ['probefahrt', 'besichtigung', 'beratung', 'telefontermin', 'abholung', 'auslieferung'];
+  var TD_VERKAEUFER = ['NP', 'AI', 'OS', 'sonstige'];
+  function tdAktiv(t) { return !!t && (t.status === 'geplant' || t.status === 'bestaetigt'); }
+  function tdTag(t) { return t && t.beginn ? berlinYmd(t.beginn) : ''; }
+  function tdTageZwischen(a, b) { return Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000); }
+  /** Termin liegt im Bereich: heute | morgen | woche (heute bis einschließlich Sonntag). */
+  function tdImBereich(t, heute, bereich) {
+    var tag = tdTag(t); if (!tag || !heute) return false;
+    if (bereich === 'heute') return tag === heute;
+    if (bereich === 'morgen') return tag === ymdPlus(heute, 1);
+    var wt = new Date(heute + 'T12:00:00Z').getUTCDay(), bisSonntag = wt === 0 ? 0 : 7 - wt, d = tdTageZwischen(heute, tag);
+    return d >= 0 && d <= bisSonntag;
+  }
+  /** Status für die Karte: [Text, Farbe]. */
+  function tdStatus(t) {
+    if (t.status === 'abgesagt') return ['abgesagt', 'grau'];
+    if (t.status === 'erschienen') return ['erschienen', 'gruen'];
+    if (t.status === 'nicht_erschienen') return ['nicht erschienen', 'rot'];
+    if (t.erinnert_am) return ['erinnert', 'gruen'];
+    if (t.bestaetigt_am || t.status === 'bestaetigt') return ['bestätigt', 'gruen'];
+    return ['geplant', 'gold'];
+  }
+  /** Termin hat begonnen, noch kein Eintrag (erschienen / nicht erschienen): Knöpfe an der Karte. */
+  function tdBrauchtEintrag(t) { return tdAktiv(t) && Date.parse(t.beginn) <= Date.now(); }
+  /** Termin war gestern oder früher (bis 14 Tage), ohne Eintrag: Anfrage erscheint in „Heute dran“. */
+  function tdOhneEintrag(t, heute) {
+    if (!tdAktiv(t)) return false;
+    var d = tdTageZwischen(tdTag(t), heute); return d >= 1 && d <= 14;
+  }
+  function tdZmOffen(t) { return !!t && (t.zm_status === 'offen' || t.zm_status === 'aendern' || t.zm_status === 'absagen') && t.status !== 'erschienen' && t.status !== 'nicht_erschienen'; }
+  /** Termine einer Anfrage aus dem Zustand (leer, wenn nicht geladen). */
+  function termineVon(z) { return S.termine && S.termine.nach[String(z.id)] ? S.termine.nach[String(z.id)] : []; }
+  function termineOhneEintragDa(z, heute) { return termineVon(z).some(function (t) { return tdOhneEintrag(t, heute); }); }
+  /** Termine laden (nur mit lead_senden). Fehler: kein Termin-Block, die Liste bleibt wie sie ist. */
+  async function termineLaden() {
+    if (!sendenDa()) { S.termine = null; return; }
+    try {
+      var r = await sendenApi('termine_liste', {}), nach = {};
+      (r.termine || []).forEach(function (t) { (nach[String(t.lead_nr)] = nach[String(t.lead_nr)] || []).push(t); });
+      S.termine = { nach: nach, alle: r.termine || [], heute: r.heute || heuteBerlin() };
+    } catch (e) { S.termine = null; }
+    if (S.box && S.box.isConnected) fuelleZeilen();
+  }
+  function tdDatumText(t) { return fmtLokal(utcZuLokal(t.beginn)); }
+  /** ISO mit Zeitzone → 'JJJJ-MM-TTTHH:MM' in Berliner Zeit. */
+  function utcZuLokal(iso) {
+    var d = new Date(iso); if (isNaN(d.getTime())) return '';
+    return berlinYmd(d) + 'T' + d.toLocaleTimeString('sv-SE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }).slice(0, 5);
+  }
+  /** Der Termin-Block an der Karte: Zeilen je Termin (Status als Pille) und die Knöpfe. null = kein Termin. */
+  function terminBlock(z) {
+    var ts = termineVon(z).filter(function (t) { return tdAktiv(t) || t.status === 'erschienen' || t.status === 'nicht_erschienen' || t.status === 'abgesagt'; }).slice(0, 3);
+    if (!ts.length) return null;
+    var out = [];
+    ts.forEach(function (t) {
+      var st = tdStatus(t);
+      var zeile = h('div', { class: 'ld-zeile ld-termin', 'data-termin': t.id }, h('b', { text: (TD_ART[t.art] || 'Termin') + ' ' }), tdDatumText(t) + ' ', EG.pill(st[0], st[1]),
+        t.verkaeufer ? ' · ' + t.verkaeufer : '', t.quelle === 'online_buchung' ? ' · online gebucht' : '');
+      var kn = [];
+      if (tdBrauchtEintrag(t)) {
+        kn.push(h('button', { type: 'button', class: 'btn btn-ghost', text: 'Erschienen', onclick: function () { terminErgebnis(z, t, 'erschienen'); } }));
+        kn.push(h('button', { type: 'button', class: 'btn btn-ghost', text: 'Nicht erschienen', onclick: function () { terminErgebnis(z, t, 'nicht_erschienen'); } }));
+      }
+      if (tdAktiv(t)) {
+        kn.push(h('button', { type: 'button', class: 'btn btn-ghost', text: 'Termin verschieben', onclick: function () { dlgTerminAendern(z, t, 'verschieben'); } }));
+        kn.push(h('button', { type: 'button', class: 'btn btn-ghost', text: 'Termin absagen', onclick: function () { dlgTerminAendern(z, t, 'absagen'); } }));
+        if (!t.bestaetigt_am) kn.push(h('button', { type: 'button', class: 'btn btn-ghost', text: 'Termin bestätigen', onclick: function () { dlgNachricht(z, { vorlage: 'N11a', fassung: '', terminId: t.id, terminArt: t.art }); } }));
+      }
+      if (tdZmOffen(t)) kn.push(h('button', { type: 'button', class: 'btn btn-ghost', text: 'In Zeitmechanik eintragen', onclick: function () { dlgZeitmechanik(z, t); } }));
+      out.push(zeile, kn.length ? h('div', { class: 'ld-aktion ld-termin-knoepfe' }, kn) : null);
+    });
+    return h('div', { class: 'ld-termine' }, out);
+  }
+  /** Erschienen / nicht erschienen: ein Klick, danach der Vorschlag N8 (erschienen) bzw. N9 (nicht erschienen) im Nachrichten-Dialog. */
+  async function terminErgebnis(z, t, wahl) {
+    try {
+      var r = await sendenApi('termin_status', { termin_id: t.id, wahl: wahl });
+      EG.toast(wahl === 'erschienen' ? 'Eingetragen: erschienen' : 'Eingetragen: nicht erschienen', 'ok');
+      await termineLaden();
+      if (r && r.besuch) laden(true);   // Besuchsfeld hat sich geändert: Liste nachziehen
+      if (sendenAn()) dlgNachricht(z, { vorlage: r.vorschlag, fassung: '', terminId: t.id });
+    } catch (err) { EG.toast(err.message, 'fehler'); }
+  }
+  /** Verschieben oder Absagen: mit Mail (N25 B bzw. A, der Termin ändert sich beim Senden) oder nur im System. */
+  async function dlgTerminAendern(z, t, art) {
+    var verschieben = art === 'verschieben';
+    var neu = verschieben ? h('input', { type: 'datetime-local', id: 'ld-td-neu', min: jetztBerlin() }) : null;
+    var meld = h('div', {});
+    var inhalt = h('div', {},
+      h('p', { style: 'margin:0 0 10px;font-size:15px', text: (vollerName(z) || '(ohne Name)') + ' · ' + (TD_ART[t.art] || 'Termin') + ' ' + tdDatumText(t) }),
+      verschieben ? EG.feld('Neuer Termin (Datum und Uhrzeit) *', neu) : h('p', { class: 'feld-hinweis', text: 'Nach dem Absagen kommt keine Erinnerung mehr.' }), meld);
+    var wahl = null;
+    var knoepfe = [
+        { text: 'Schließen', art: 'ghost', wert: null },
+        { text: 'Nur im System ' + (verschieben ? 'verschieben' : 'absagen'), art: 'ghost', wert: 'still', aktion: async function () {
+          if (verschieben && !neu.value) { neu.focus(); return 'Bitte Datum und Uhrzeit des neuen Termins eintragen.'; }
+          try { await sendenApi(verschieben ? 'termin_verschieben' : 'termin_absagen', verschieben ? { termin_id: t.id, termin_am: neu.value.slice(0, 16) } : { termin_id: t.id }); wahl = 'still'; return true; }
+          catch (err) { meld.replaceChildren(EG.banner(err.message, 'fehler')); return false; }
+        } },
+        { text: verschieben ? 'Mail senden (N25 B)' : 'Mail senden (N25 A)', art: 'primary', wert: 'mail', aktion: async function () {
+          if (verschieben && !neu.value) { neu.focus(); return 'Bitte Datum und Uhrzeit des neuen Termins eintragen.'; }
+          wahl = 'mail'; return true;
+        } }
+    ];
+    if (!sendenAn()) knoepfe.pop();   // ohne Senden aus der App gibt es nur „im System“
+    await EG.dialog({ titel: verschieben ? 'Termin verschieben' : 'Termin absagen', inhalt: inhalt, knoepfe: knoepfe });
+    if (wahl === 'still') { EG.toast(verschieben ? 'Termin verschoben' : 'Termin abgesagt', 'ok'); laden(true); await termineLaden(); }
+    else if (wahl === 'mail' && sendenAn()) dlgNachricht(z, { vorlage: 'N25', fassung: verschieben ? 'B' : 'A', terminId: t.id, terminArt: t.art, neuTermin: verschieben ? neu.value.slice(0, 16) : '' });
+  }
+  /** Aufgabe „in Zeitmechanik eintragen“: Daten zum Kopieren, abgehakt per Klick. */
+  async function dlgZeitmechanik(z, t) {
+    var aufgabe;
+    try { aufgabe = (await sendenApi('termin_zm', { termin_id: t.id })).aufgabe; }
+    catch (err) { EG.toast(err.message, 'fehler'); return; }
+    if (!aufgabe) { EG.toast('Hier gibt es nichts mehr zu tun.', 'ok'); await termineLaden(); return; }
+    var meld = h('div', {});
+    var liste = h('dl', { class: 'kv ld-kv' }, aufgabe.felder.map(function (f) { return [h('dt', { text: f.label }), h('dd', { text: f.wert })]; }).reduce(function (a, b) { return a.concat(b); }, []));
+    var kop = h('button', { type: 'button', class: 'btn btn-ghost', text: 'Alles kopieren', onclick: function () {
+      var fertig = function () { EG.toast('Kopiert', 'ok'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(aufgabe.kopiertext).then(fertig, function () { EG.toast('Kopieren nicht möglich', 'fehler'); });
+      else EG.toast('Kopieren nicht möglich', 'fehler');
+    } });
+    var erledigt = false;
+    await EG.dialog({
+      titel: aufgabe.titel, inhalt: h('div', {}, liste, h('div', { class: 'ld-aktion' }, kop), meld),
+      knoepfe: [
+        { text: 'Schließen', art: 'ghost', wert: null },
+        { text: 'Erledigt, abhaken', art: 'primary', wert: 'ok', aktion: async function () {
+          try { await sendenApi('termin_zm', { termin_id: t.id, abhaken: true }); erledigt = true; return true; }
+          catch (err) { meld.replaceChildren(EG.banner(err.message, 'fehler')); return false; }
+        } }
+      ]
+    });
+    if (erledigt) { EG.toast('Aufgabe abgehakt', 'ok'); await termineLaden(); }
+  }
 
   var KONFLIKT_TEXT = 'Diese Anfrage wurde inzwischen von jemand anderem geändert. Die Liste wird neu geladen – bitte Eintrag prüfen und erneut speichern.';
   /** Paket K (S7): deutsche Meldung mit Ursache und nächstem Schritt für Antworten OHNE {fehler} – Gateway, Plattform, Netz. */
@@ -747,6 +891,7 @@
       tel, mail, anlagen,
       kv.length ? h('dl', { class: 'kv ld-kv' }, kv) : null,
       kontaktBlock(z),
+      terminBlock(z),   // Paket D
       h('div', { class: 'ld-aktion' },
         h('button', { type: 'button', class: 'btn btn-primary', text: 'Kontakt erfassen', onclick: function () { dlgKontakt(z, anrufVorbelegung(z)); } }),
         kannZuteilen(z) ? h('button', { type: 'button', class: 'btn btn-ghost', text: 'Mir zuteilen', title: 'Verkäufer = ' + S.me.kuerzel, onclick: function (ev) { mirZuteilen(z, ev.currentTarget); } }) : null,
@@ -768,7 +913,10 @@
   /** Schnellfilter oben (Reihenfolge fest): außer „Alle“ immer nur offene Anfragen.
       Heute dran = neu, oder nächster Kontakt heute bzw. höchstens 30 Tage überfällig. Alt = über 30 Tage überfällig. */
   var SCHNELL = [
-    ['heute', 'Heute dran', function (z, t) { return !istZu(z) && (istNeu(z, t) || (!!z.wiedervorlage && z.wiedervorlage <= t && z.wiedervorlage >= ymdPlus(t, -30))); }],
+    ['heute', 'Heute dran', function (z, t) { return !istZu(z) && (istNeu(z, t) || (!!z.wiedervorlage && z.wiedervorlage <= t && z.wiedervorlage >= ymdPlus(t, -30)) || termineOhneEintragDa(z, t)); }],   // Paket D: Termin ohne Eintrag am Folgetag
+    ['termin_heute', 'Termine heute', function (z, t) { return !istZu(z) && termineVon(z).some(function (x) { return tdAktiv(x) && tdImBereich(x, t, 'heute'); }); }],
+    ['termin_morgen', 'Termine morgen', function (z, t) { return !istZu(z) && termineVon(z).some(function (x) { return tdAktiv(x) && tdImBereich(x, t, 'morgen'); }); }],
+    ['termin_woche', 'Termine Woche', function (z, t) { return !istZu(z) && termineVon(z).some(function (x) { return tdAktiv(x) && tdImBereich(x, t, 'woche'); }); }],
     ['neu', 'Neu', function (z, t) { return !istZu(z) && istNeu(z, t); }],
     ['ueber', 'Überfällig', function (z, t) { return !istZu(z) && !!z.wiedervorlage && z.wiedervorlage < t && z.wiedervorlage >= ymdPlus(t, -30); }],
     ['antwort', 'Antwort da', function (z) { return !istZu(z) && c9AntwortDa(z); }],   // Paket C9: Kunde hat seit dem letzten eigenen Kontakt geantwortet
@@ -1608,6 +1756,13 @@
     var tZeit = h('input', { type: 'time', id: 'ld-k-tzeit' });
     var terminZeile = h('div', { class: 'zeile2' }, EG.feld('Datum des Termins *', tDatum), EG.feld('Uhrzeit *', tZeit));
     terminZeile.hidden = true;
+    // Paket D: Art und Verkäufer des Termins (crm.termin), nur mit lead_senden
+    var tArtK = h('select', { id: 'ld-k-tart' }, h('option', { value: '', text: 'bitte wählen' }), TD_ART_DIALOG.map(function (a) { return h('option', { value: a, text: TD_ART[a] }); }));
+    var tVerk = h('select', { id: 'ld-k-tverk' }, h('option', { value: '', text: 'wie in der Anfrage' }), TD_VERKAEUFER.map(function (a) { return h('option', { value: a, text: a }); }));
+    if (S.me && S.me.kuerzel && TD_VERKAEUFER.indexOf(kz(S.me.kuerzel)) >= 0) tVerk.value = kz(S.me.kuerzel);
+    var terminExtra = h('div', { class: 'zeile2' }, EG.feld('Art des Termins *', tArtK), EG.feld('Verkäufer', tVerk));
+    terminExtra.hidden = true;
+    var bestKnopf = null, bestWunsch = false, terminNeu = null, terminFehler = '';
 
     // Abschließen (Grund; „keine Rückmeldung“ und „kauft später“ gibt es nicht mehr)
     var grundSel = h('select', { id: 'ld-k-grund' }, h('option', { value: '', text: 'bitte wählen' }), grund.map(function (g) { return h('option', { value: g, text: g }); }));
@@ -1692,6 +1847,8 @@
       radioEls.forEach(function (r) { r.parentNode.classList.toggle('an', r.checked); });
       vorschlag.hidden = !(e === 'nicht_erreicht' && folge >= 2);
       terminZeile.hidden = e !== 'termin';
+      terminExtra.hidden = e !== 'termin' || !sendenDa();
+      if (bestKnopf) bestKnopf.hidden = e !== 'termin' || !sendenAn();
       grundFeld.hidden = e !== 'kein_interesse';
       kanalFeld.hidden = e !== 'geschrieben';
       if (c9f) c9f.besuch.hidden = e !== 'erreicht';
@@ -1708,16 +1865,10 @@
 
     var inhalt = h('div', {},
       h('p', { style: 'margin:0 0 10px;font-size:15px', text: (vollerName(z) || '(ohne Name)') + ' · ' + (z.status || 'ohne Status') }),
-      radios, vorschlag, terminZeile, grundFeld, kanalFeld, notizFeld, weiterFeld, wvFeld, uebernZeile, c9f ? c9f.el : null, meld);
+      radios, vorschlag, terminZeile, terminExtra, grundFeld, kanalFeld, notizFeld, weiterFeld, wvFeld, uebernZeile, c9f ? c9f.el : null, meld);
 
     var prim = null;
-    var p = EG.dialog({
-      titel: 'Kontakt erfassen', inhalt: inhalt,
-      knoepfe: [
-        { text: 'Schließen', art: 'ghost', wert: null },
-        {
-          text: 'Speichern', art: 'primary', wert: 'ok',
-          aktion: async function () {
+    var speichernFn = async function () {
             if (fertig) return true;
             var e = erg(), terminAm = '';
             if (e === 'termin') {
@@ -1732,6 +1883,7 @@
               if (!ruhend && !wvInp.value) { wvInp.focus(); return 'Bitte den nächsten Kontakt eintragen: Datum wählen, Morgen, 2 Tage oder 1 Woche antippen, oder „Ruhend“ wählen.'; }
               if (!ruhend && wvInp.value < heute) { wvInp.focus(); return 'Der nächste Kontakt liegt in der Vergangenheit. Bitte ein Datum ab heute wählen.'; }
             }
+            if (e === 'termin' && sendenDa() && !tArtK.value) { tArtK.focus(); return 'Bitte die Art des Termins wählen.'; }
             if (c9f && e === 'erreicht' && c9f.bArt.value && (!c9f.bDatum.value || c9f.bDatum.value > heute)) { c9f.bDatum.focus(); return 'Bitte das Datum des Besuchs eintragen (heute oder früher).'; }
             if (c9f && c9f.wm.value && c9f.wm.value < heute) { c9f.wm.focus(); return 'Das Datum fürs Wiedermelden liegt in der Vergangenheit. Bitte ein Datum ab heute wählen.'; }
             var daten = { id: z.id, ergebnis: e, notiz: notiz.value, grund: e === 'kein_interesse' ? grundSel.value : '', uebernehmen: !!(uebern && uebern.checked) };
@@ -1757,12 +1909,25 @@
               return false;
             }
             ergebnisR = r; ergebnisWert = e;
+            if (e === 'termin' && sendenDa()) {   // Paket D: der Termin kommt zusätzlich in crm.termin (TerminAm und Verlauf hat „kontakt“ schon geschrieben)
+              try {
+                var tr = await sendenApi('termin_speichern', { id: String(z.id), termin_am: terminAm, art: tArtK.value, verkaeufer: tVerk.value, anfrage_schon_geschrieben: true });
+                terminNeu = tr.termin || null;
+              } catch (err2) { terminFehler = err2.message || 'unbekannter Fehler'; }
+            }
             return true;
-          }
-        }
+    };
+    var p = EG.dialog({
+      titel: 'Kontakt erfassen', inhalt: inhalt,
+      knoepfe: [
+        { text: 'Schließen', art: 'ghost', wert: null },
+        { text: 'Speichern', art: 'primary', wert: 'ok', aktion: function () { bestWunsch = false; return speichernFn(); } },
+        { text: 'Speichern und bestätigen', art: 'ghost', wert: 'ok', aktion: async function () { bestWunsch = true; var rr = await speichernFn(); if (rr !== true) bestWunsch = false; return rr; } }
       ]
     });
     prim = primaerKnopf();
+    bestKnopf = Array.prototype.filter.call(document.querySelectorAll('.dlg-ueber .dlg-fuss button'), function (b) { return b.textContent === 'Speichern und bestätigen'; })[0] || null;
+    if (bestKnopf) bestKnopf.hidden = erg() !== 'termin' || !sendenAn();
     await p;
     if (!ergebnisR && !S.box && S.alle && S.root && S.root.offsetParent !== null && !document.querySelector('.dlg-ueber')) zeichnen();   // Liste nachholen, falls der Dialog schon beim Start offen war
     if (ergebnisR) {
@@ -1770,6 +1935,9 @@
       zeileUebernehmen(ergebnisR.lead);   // nur die Zeile; ohne lead (älteres Backend): volles Neuladen
       if (c9f) await kontaktZusatzSpeichern(z, c9f, ergebnisWert);   // Paket C9
       if (ergebnisWert === 'termin') {
+        if (terminFehler) EG.toast('Der Termin steht in der Anfrage, aber nicht in der Terminliste: ' + terminFehler, 'fehler');
+        if (terminNeu) await termineLaden();
+        if (bestWunsch && terminNeu && sendenAn()) { dlgNachricht(z, { vorlage: 'N11a', fassung: '', terminId: terminNeu.id, terminArt: terminNeu.art }); return; }   // Paket D3: „Speichern und bestätigen“
         var ja = await EG.bestaetigen('Termin ist eingetragen. Soll jetzt die Verkaufsakte angelegt werden?', { titel: 'Verkaufsakte anlegen?', ja: 'Verkaufsakte anlegen', nein: 'Später' });
         if (ja) verkaufsakteAnlegen(z);
         zeichnen();
@@ -2569,7 +2737,7 @@
     ['N2', '', 'A', 'Mail-Anfrage ohne Telefonnummer'], ['N14', '', 'A', 'Anfrage außerhalb der Öffnungszeit'], ['N15', '1', 'A', 'Wunsch Besichtigung oder Probefahrt'],
     ['N10', '', 'A', 'Fahrzeug verkauft'], ['N17', '', 'A', 'Händler- oder Exportanfrage'], ['N3', '', 'B', 'Tag 3, Infos gesendet, keine Reaktion'],
     ['N13', '', 'B', 'Tag 7'], ['N12', '', 'B', 'Tag 14, „Wann darf ich mich wieder melden?“'], ['N8', '', 'C', 'am selben Tag'], ['N22', '', 'C', 'nach 2 Tagen'],
-    ['N23', '', 'C', 'nach 7 Tagen, Entscheidungshilfe'], ['N11a', '', 'D', 'Terminbestätigung'], ['N11b', '', 'D', 'Erinnerung am Vortag'],
+    ['N23', '', 'C', 'nach 7 Tagen, Entscheidungshilfe'], ['N11a', '', 'D', 'Terminbestätigung'], ['N11b', '', 'D', 'Erinnerung am Vortag'], ['N25', 'A', 'D', 'Termin abgesagt'], ['N25', 'B', 'D', 'Termin verschoben'],
     ['N7', '', 'E', '„wie besprochen melde ich mich heute“']
   ];
   var C9_DOPPELT_ANREDE = 'Im Text steht oben schon eine Anrede. Die Anrede setzt die App selbst – bitte die erste Zeile löschen.';
@@ -2588,7 +2756,32 @@
       z.geaendert = ctx.stempel();
     }
     var z = b.id !== undefined && b.id !== null ? ctx.lead(String(b.id)) : null;
-    var mitLead = { lage: 1, vorschau: 1, senden: 1, whatsapp_text: 1, whatsapp_eintragen: 1, zusatz: 1, sperre_setzen: 1 };
+    var mitLead = { lage: 1, vorschau: 1, senden: 1, whatsapp_text: 1, whatsapp_eintragen: 1, zusatz: 1, sperre_setzen: 1, termin_speichern: 1 };
+    /* Paket D (Demo): Termine nur im Speicher. Beim ersten Zugriff aus den Demo-Anfragen mit Termin gebildet. */
+    var TD_OK_ART = ['probefahrt', 'besichtigung', 'beratung', 'telefontermin', 'abholung', 'auslieferung', 'zulassung', 'sonstiges'];
+    function tdListe() {
+      if (!Z.termine) {
+        Z.termine = [];
+        (ctx.alle ? ctx.alle() : []).forEach(function (l) {
+          if (!l.termin_am || /^\s*[67]/.test(String(l.status || ''))) return;
+          var d = new Date(String(l.termin_am).length > 16 ? l.termin_am : l.termin_am + ':00Z');
+          if (isNaN(d.getTime())) return;
+          Z.nr = (Z.nr || 0) + 1;
+          Z.termine.push({ id: 'demo-termin-' + Z.nr, lead_nr: String(l.id), art: 'besichtigung', beginn: d.toISOString().replace(/\.\d+Z$/, 'Z'), status: 'geplant', verkaeufer: ctx.kuerzel, quelle: 'app', notiz: '',
+            bestaetigt_am: null, erinnert_am: null, zm_auftrag_id: '', zm_status: 'offen', zm_eingetragen_am: null, zm_abgehakt_am: null, nummer: 'T-DEMO' + Z.nr });
+        });
+      }
+      return Z.termine;
+    }
+    function tdFinden(id) { var t = tdListe().filter(function (x) { return x.id === String(b.termin_id || id || ''); })[0]; if (!t) fehler('Diesen Termin gibt es nicht.', 404, 'nicht_gefunden'); return t; }
+    function tdAktivDemo(t) { return t.status === 'geplant' || t.status === 'bestaetigt'; }
+    function tdNachSenden(felder, v) {
+      var tid = felder && felder.termin_id; if (!tid) return;
+      var t = tdListe().filter(function (x) { return x.id === String(tid); })[0]; if (!t) return;
+      if (v.nr === 'N11a') { t.status = 'bestaetigt'; t.bestaetigt_am = new Date().toISOString(); }
+      else if (v.nr === 'N25' && v.fassung === 'B' && felder.neuer_termin) { t.beginn = new Date(felder.neuer_termin + ':00Z').toISOString().replace(/\.\d+Z$/, 'Z'); t.status = 'bestaetigt'; t.bestaetigt_am = new Date().toISOString(); t.erinnert_am = null; t.zm_status = t.zm_status === 'eingetragen' || t.zm_status === 'aendern' ? 'aendern' : 'offen'; }
+      else if (v.nr === 'N25' && v.fassung === 'A') { t.status = 'abgesagt'; t.zm_status = t.zm_status === 'eingetragen' || t.zm_status === 'aendern' ? 'absagen' : 'entfaellt'; }
+    }
     if (mitLead[aktion] && !z) fehler('Diese Anfrage gibt es nicht.', 404, 'nicht_gefunden');
     if (z && b.stand && z.geaendert && b.stand !== z.geaendert && (aktion === 'vorschau' || aktion === 'senden' || aktion === 'whatsapp_eintragen')) fehler('Diese Anfrage wurde inzwischen geändert. Bitte die Liste neu laden.', 409, 'konflikt');
 
@@ -2778,6 +2971,7 @@
           return { gesendet: false, versand_id: vid, status: 'unklar', verlauf: 'offen', text: 'Ob die Mail raus ist, ist noch unklar. Bitte NICHT noch einmal senden. Die App prüft in ‚Gesendete Elemente‘ und meldet sich.' };
         }
         var probeOhne = ctx.schalter === 'probe' && !/^TEST-/i.test(String(z.name || ''));
+        if (ctx.schalter !== 'probe') tdNachSenden(b.felder, x.vorlage);   // Paket D
         if (!probeOhne) eingetragen(z, 'Mail', x.vorlage, x.naechster_kontakt);
         var r = { gesendet: true, versand_id: vid, status: 'bestaetigt', verlauf: probeOhne ? 'probe_ohne_eintrag' : 'eingetragen', naechster_kontakt: probeOhne ? '' : x.naechster_kontakt, an: x.an };
         Z.gesendet[b.schluessel] = r;
@@ -2823,6 +3017,62 @@
         if (b.mail_unzustellbar_ok === true) zs.mail_unzustellbar = false;
         if (notizen.length) eintrag(z, 'System: Notiz von ' + ctx.kuerzel, notizen);
         return { zusatz: Object.assign({}, zs), verlauf: notizen.length ? 'eingetragen' : 'entfaellt' };
+      }
+      case 'termin_speichern': {
+        var tam = String(b.termin_am || '');
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(tam)) fehler('Der Termin ist ungültig. Bitte Datum und Uhrzeit prüfen.', 400, 'eingabe');
+        if (tam < ctx.heute + 'T00:00') fehler('Der Termin liegt in der Vergangenheit. Bitte Datum und Uhrzeit prüfen.', 400, 'eingabe');
+        if (TD_OK_ART.indexOf(String(b.art)) < 0) fehler('Bitte die Art des Termins wählen.', 400, 'eingabe');
+        var ersetzt = 0;
+        tdListe().forEach(function (t) { if (t.lead_nr === String(z.id) && tdAktivDemo(t)) { t.status = 'abgesagt'; ersetzt++; } });
+        Z.nr = (Z.nr || 0) + 1;
+        var nt = { id: 'demo-termin-' + Z.nr, lead_nr: String(z.id), art: b.art, beginn: tam + ':00Z', status: 'geplant', verkaeufer: String(b.verkaeufer || ctx.kuerzel), quelle: 'app', notiz: '',
+          bestaetigt_am: null, erinnert_am: null, zm_auftrag_id: '', zm_status: 'offen', zm_eingetragen_am: null, zm_abgehakt_am: null, nummer: 'T-DEMO' + Z.nr };
+        Z.termine.push(nt);
+        if (b.anfrage_schon_geschrieben !== true) { z.termin_am = tam; z.status = '5 Termin vereinbart'; eintrag(z, ctx.kuerzel + ': Termin vereinbart', ['Termin: ' + de(tam.slice(0, 10)) + ', ' + tam.slice(11) + ' Uhr']); }
+        return { termin: nt, ersetzt: ersetzt, hinweise: [], verlauf: b.anfrage_schon_geschrieben === true ? 'schon_eingetragen' : 'eingetragen' };
+      }
+      case 'termine_liste': {
+        var tl = tdListe().filter(function (t) { return b.id === undefined || b.id === null || t.lead_nr === String(b.id); });
+        return { termine: tl.map(function (t) { return Object.assign({}, t); }), heute: heute };
+      }
+      case 'termin_status': {
+        var ts = tdFinden();
+        if (b.wahl !== 'erschienen' && b.wahl !== 'nicht_erschienen') fehler('Bitte „erschienen“ oder „nicht erschienen“ wählen.', 409, 'termin_status');
+        if (!tdAktivDemo(ts)) fehler('Der Termin ist schon abgeschlossen oder abgesagt.', 409, 'termin_status');
+        if (Date.parse(ts.beginn) > Date.now()) fehler('Der Termin hat noch nicht begonnen.', 409, 'termin_status');
+        ts.status = b.wahl;
+        var tz = ctx.lead(ts.lead_nr);
+        if (b.wahl === 'erschienen' && tz) { tz.zusatz = tz.zusatz || {}; tz.zusatz.besuch_am = heute; tz.zusatz.besuch_art = ts.art === 'probefahrt' ? 'probefahrt' : ts.art === 'telefontermin' ? 'telefon' : 'besuch'; }
+        return { termin: Object.assign({}, ts), vorschlag: b.wahl === 'erschienen' ? 'N8' : 'N9', besuch: b.wahl === 'erschienen' ? { verlauf: 'eingetragen' } : null };
+      }
+      case 'termin_verschieben': {
+        var tv = tdFinden();
+        if (!tdAktivDemo(tv)) fehler('Nur ein geplanter oder bestätigter Termin lässt sich verschieben.', 409, 'termin_status');
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(b.termin_am || '')) || String(b.termin_am) < ctx.heute + 'T00:00') fehler('Der neue Termin ist ungültig oder liegt in der Vergangenheit.', 400, 'eingabe');
+        tv.beginn = b.termin_am + ':00Z'; tv.status = 'geplant'; tv.bestaetigt_am = null; tv.erinnert_am = null; tv.zm_status = tv.zm_status === 'eingetragen' || tv.zm_status === 'aendern' ? 'aendern' : 'offen';
+        return { termin: Object.assign({}, tv), hinweise: [], verlauf: 'eingetragen', vorschlag: 'N25B' };
+      }
+      case 'termin_absagen': {
+        var ta = tdFinden();
+        if (!tdAktivDemo(ta)) fehler('Nur ein geplanter oder bestätigter Termin lässt sich absagen.', 409, 'termin_status');
+        ta.status = 'abgesagt'; ta.zm_status = ta.zm_status === 'eingetragen' || ta.zm_status === 'aendern' ? 'absagen' : 'entfaellt';
+        return { termin: Object.assign({}, ta), verlauf: 'eingetragen', vorschlag: 'N25A' };
+      }
+      case 'termin_zm': {
+        var tzm = tdFinden();
+        if (b.abhaken === true) {
+          if (['offen', 'aendern'].indexOf(tzm.zm_status) >= 0) tzm.zm_status = 'eingetragen';
+          else if (tzm.zm_status === 'absagen') tzm.zm_status = 'entfaellt';
+          else fehler('Hier gibt es nichts abzuhaken.', 409, 'termin_status');
+          tzm.zm_abgehakt_am = new Date().toISOString();
+          return { termin: Object.assign({}, tzm), aufgabe: null };
+        }
+        if (['offen', 'aendern', 'absagen'].indexOf(tzm.zm_status) < 0) return { termin: Object.assign({}, tzm), aufgabe: null };
+        var tk = ctx.lead(tzm.lead_nr) || {};
+        var tt = { offen: 'In Zeitmechanik eintragen', aendern: 'In Zeitmechanik verschieben', absagen: 'In Zeitmechanik absagen' }[tzm.zm_status];
+        var tf = [{ label: 'Termin-Nr.', wert: tzm.nummer }, { label: 'Datum', wert: de(tzm.beginn.slice(0, 10)) }, { label: 'Uhrzeit', wert: tzm.beginn.slice(11, 16) + ' Uhr' }, { label: 'Kunde', wert: String(tk.name || '') }, { label: 'Telefon', wert: String(tk.telefon || '') }].filter(function (f) { return f.wert; });
+        return { termin: Object.assign({}, tzm), aufgabe: { aktion: tzm.zm_status === 'offen' ? 'eintragen' : tzm.zm_status, titel: tt, felder: tf, kopiertext: tt + '\n' + tf.map(function (f) { return f.label + ': ' + f.wert; }).join('\n') } };
       }
       case 'sperre_setzen': {
         var KT = { alle: 'kein Kontakt mehr (alle Kanäle)', mail: 'keine Mails', whatsapp: 'keine WhatsApp', telefon: 'keine Anrufe' };
@@ -2900,6 +3150,7 @@
     sendenStatusHolen().then(function () {
       if (sendenAn() + '|' + sendenDa() !== vorher && S.box) fuelleZeilen();
       antwortenLaden();
+      termineLaden();   // Paket D
     });
   }
   /** Fehlerkasten (role="alert"); Schrift dunkel statt rot (CI: Rot nie als Schriftfarbe), roter Rahmen bleibt. */
@@ -2951,11 +3202,11 @@
   }
 
   /** Karte „Nachricht schreiben“. */
-  function dlgNachricht(z) {
+  function dlgNachricht(z, vor) {
     var box = h('div', { class: 'ld-n' }, h('p', { class: 'muted', role: 'status', 'aria-live': 'polite', text: 'Fahrzeugstand wird geprüft …' }));
-    var D = { box: box, anhaenge: [] };
+    var D = { box: box, anhaenge: [], vor: vor || {} };   // Paket D: vor = { vorlage, fassung, terminId, terminArt, neuTermin }
     EG.dialog({ titel: 'Nachricht an den Kunden', inhalt: box, breit: true, keinFokus: true, knoepfe: [{ text: 'Schließen', art: 'ghost', wert: null }] })
-      .then(function () { D.zu = true; D.anhaenge.forEach(function (a) { if (a.url) URL.revokeObjectURL(a.url); }); D.anhaenge = []; });
+      .then(function () { D.zu = true; D.anhaenge.forEach(function (a) { if (a.url) URL.revokeObjectURL(a.url); }); D.anhaenge = []; if (D.vor.terminId) termineLaden(); });
     nachrichtLaden(D, z).catch(function (err) { if (!D.zu) box.replaceChildren(c9Fehler(err.message || String(err))); });
   }
   async function nachrichtLaden(D, z) {
@@ -3006,6 +3257,10 @@
     if (!vs) optionen.unshift(h('option', { value: '', text: 'bitte Vorlage wählen' }));
     var sel = h('select', { id: 'ld-n-vorlage' }, optionen);
     sel.value = vs ? schl(vs) : '';
+    if (D.vor && D.vor.vorlage) {   // Paket D: Vorlage vorbelegen (N11a, N25, N8, N9), nur wenn erlaubt
+      var vw = auswahl.filter(function (a) { return a.nr === D.vor.vorlage && (a.fassung || '') === (D.vor.fassung || '') && a.erlaubt; })[0];
+      if (vw) sel.value = schl(vw);
+    }
     function gewaehlt() { return auswahl.filter(function (a) { return schl(a) === sel.value && a.erlaubt; })[0] || null; }
     var lageTeile = [h('p', { class: 'ld-n-lagezeile' }, h('b', { text: 'Lage: ' }), h('span', { text: c9LageText(lage.lage_text) }))];
     if (vs) lageTeile.push(h('p', { class: 'ld-n-lagezeile' }, h('b', { text: 'Vorschlag: ' }), h('span', { text: vs.nr + (vs.fassung ? ' ' + vs.fassung : '') + ' · ' + (vs.titel || '') })));
@@ -3054,8 +3309,10 @@
     var sach = h('textarea', { id: 'ld-n-sach', style: 'min-height:70px' }), keineSach = h('input', { type: 'checkbox', id: 'ld-n-keinesach' });
     var vorOrt = h('input', { type: 'checkbox', id: 'ld-n-vorort' }), punkt = h('input', { type: 'text', id: 'ld-n-punkt', maxLength: 300, autocomplete: 'off' });
     var opt = [['zweite_probefahrt', 'zweite Probefahrt'], ['finanzierung', 'Finanzierungsbeispiel'], ['bewertung', 'Bewertung Ihres Fahrzeugs']].map(function (o) { return [o[0], h('input', { type: 'checkbox', id: 'ld-n-o-' + o[0] }), o[1]]; });
-    var tArt = h('select', { id: 'ld-n-tart' }, h('option', { value: '', text: 'bitte wählen' }), ['probefahrt', 'besichtigung', 'beratung', 'abholung', 'auslieferung'].map(function (a) { return h('option', { value: a, text: a.charAt(0).toUpperCase() + a.slice(1) }); }));
+    var tArt = h('select', { id: 'ld-n-tart' }, h('option', { value: '', text: 'bitte wählen' }), ['probefahrt', 'besichtigung', 'beratung', 'telefontermin', 'abholung', 'auslieferung'].map(function (a) { return h('option', { value: a, text: a.charAt(0).toUpperCase() + a.slice(1) }); }));
+    if (D.vor && D.vor.terminArt && ['probefahrt', 'besichtigung', 'beratung', 'telefontermin', 'abholung', 'auslieferung'].indexOf(D.vor.terminArt) >= 0) tArt.value = D.vor.terminArt;
     var online = h('input', { type: 'checkbox', id: 'ld-n-online' }), neuT = h('input', { type: 'datetime-local', id: 'ld-n-neutermin' });
+    if (D.vor && D.vor.neuTermin) neuT.value = D.vor.neuTermin;
     var nrFalsch = h('input', { type: 'checkbox', id: 'ld-n-nrfalsch' }), fin = h('input', { type: 'checkbox', id: 'ld-n-fin' }), netto = h('input', { type: 'checkbox', id: 'ld-n-netto' });
     function chk(inp, text) { return h('label', { class: 'ld-check', for: inp.id }, inp, text); }
     var A = {
@@ -3082,6 +3339,7 @@
         optionen: opt.filter(function (o) { return o[1].checked; }).map(function (o) { return o[0]; }), vor_ort_geprueft: vorOrt.checked,
         termin_art: tArt.value, online_gebucht: online.checked, neuer_termin: neuT.value ? neuT.value.slice(0, 16) : '',
         nummer_falsch: nrFalsch.checked, fin_gefragt: fin.checked, netto_gefragt: netto.checked };
+      if (D.vor && D.vor.terminId) f.termin_id = D.vor.terminId;   // Paket D: der Server verknüpft die Nachricht mit dem Termin (bestätigt, verschoben, abgesagt)
       return f;
     }
     /** Anrede und Kundentyp liegen in crm.lead_zusatz: geänderte Werte vor Vorschau/Text speichern. */
@@ -4044,7 +4302,7 @@
     return c9Demo(aktion, b, {
       heute: heuteBerlin(), z: DC9, schalter: /[?&]c9aus=1/.test(q) ? 'aus' : /[?&]c9probe=1/.test(q) ? 'probe' : 'an', admin: EG.istAdmin(),
       lead: function (id) { return D.leads.filter(function (x) { return x.id === String(id); })[0] || null; },
-      waNr: waMobil, fmt: EG.fmtDatum, stempel: demoStempel, zeile: demoMit, kuerzel: 'M1', vorname: String(EG.nutzerName() || 'Demo').split(/\s+/)[0]
+      alle: function () { return D.leads; }, waNr: waMobil, fmt: EG.fmtDatum, stempel: demoStempel, zeile: demoMit, kuerzel: 'M1', vorname: String(EG.nutzerName() || 'Demo').split(/\s+/)[0]
     });
   }
   /** Demo: kleine erfundene Dateien als Anhang (PDF und PNG, oder eine zu große Datei). */
