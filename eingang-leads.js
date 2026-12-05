@@ -3123,7 +3123,7 @@
     else sec.anhaenge.replaceChildren(h('h3', { class: 'ld-n-h', text: 'Eigene Anhänge (freiwillig)' }),
       EG.feld('Datei anhängen (PDF, JPEG oder PNG; höchstens ' + ((st.anhang || {}).max_anzahl || 3) + ' Dateien, zusammen ' + c9Groesse((st.anhang || {}).max_bytes || 1048576) + ')', datei,
         'Dateien werden nicht gespeichert. Nach dem Schließen bitte neu anhängen. Bilder verkleinert die App vorher (ohne Ortsdaten).'),
-      demoAnh, anhListe, anhMeld);
+      demoAnh || '', anhListe, anhMeld);
     async function anhangDazu(dateien) {
       anhMeld.replaceChildren();
       var neu = [];
@@ -3299,7 +3299,7 @@
       try { titel.focus(); } catch (e) { /* egal */ }
     }
     function ergebnisZeigen(teile) {
-      ergebnis.replaceChildren.apply(ergebnis, teile);
+      ergebnis.replaceChildren.apply(ergebnis, teile.filter(Boolean));   // ohne null (sonst steht „null“ im Fenster)
       try { ergebnis.focus(); } catch (e) { /* egal */ }
     }
     function meldungZeigen(r, kanalArt) {
