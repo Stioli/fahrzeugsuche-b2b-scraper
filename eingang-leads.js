@@ -2997,12 +2997,15 @@
     // 2. Lage und Vorlage
     var auswahl = (lage.auswahl || []).filter(function (a) { return a && a.nr; });
     function schl(a) { return a.nr + '|' + (a.fassung || ''); }
-    var sel = h('select', { id: 'ld-n-vorlage' }, auswahl.map(function (a) {
-      return h('option', { value: schl(a), disabled: !a.erlaubt, text: a.nr + (a.fassung ? ' ' + a.fassung : '') + ' – ' + (a.titel || '') + (a.erlaubt ? '' : ' (nicht möglich: ' + (a.grund || 'passt nicht zur Lage') + ')') });
-    }));
     var vs = lage.vorschlag && auswahl.filter(function (a) { return a.nr === lage.vorschlag.nr && (a.fassung || '') === (lage.vorschlag.fassung || '') && a.erlaubt; })[0];
     var ersteFrei = auswahl.filter(function (a) { return a.erlaubt; })[0];
-    sel.value = vs ? schl(vs) : (ersteFrei ? schl(ersteFrei) : '');
+    // Ohne Vorschlag steht die Auswahl auf einem leeren Eintrag: nie stillschweigend die erste erlaubte Vorlage (z. B. N4 mit "keine Reaktion" nach einer Kundenantwort)
+    var optionen = auswahl.map(function (a) {
+      return h('option', { value: schl(a), disabled: !a.erlaubt, text: a.nr + (a.fassung ? ' ' + a.fassung : '') + ' – ' + (a.titel || '') + (a.erlaubt ? '' : ' (nicht möglich: ' + (a.grund || 'passt nicht zur Lage') + ')') });
+    });
+    if (!vs) optionen.unshift(h('option', { value: '', text: 'bitte Vorlage wählen' }));
+    var sel = h('select', { id: 'ld-n-vorlage' }, optionen);
+    sel.value = vs ? schl(vs) : '';
     function gewaehlt() { return auswahl.filter(function (a) { return schl(a) === sel.value && a.erlaubt; })[0] || null; }
     var lageTeile = [h('p', { class: 'ld-n-lagezeile' }, h('b', { text: 'Lage: ' }), h('span', { text: c9LageText(lage.lage_text) }))];
     if (vs) lageTeile.push(h('p', { class: 'ld-n-lagezeile' }, h('b', { text: 'Vorschlag: ' }), h('span', { text: vs.nr + (vs.fassung ? ' ' + vs.fassung : '') + ' · ' + (vs.titel || '') })));
@@ -3031,7 +3034,7 @@
     }
     function kanalAktualisieren() {
       var g = [];
-      ['mail', 'whatsapp'].forEach(function (k) { kRadios[k].disabled = !kanalFrei(k); if (!kanalFrei(k)) g.push((k === 'mail' ? 'Mail' : 'WhatsApp') + ': ' + kanalGrund(k)); });
+      ['mail', 'whatsapp'].forEach(function (k) { kRadios[k].disabled = !kanalFrei(k); if (!kanalFrei(k) && gewaehlt()) g.push((k === 'mail' ? 'Mail' : 'WhatsApp') + ': ' + kanalGrund(k)); });
       if (!kanalFrei(kanal)) kanal = kanalFrei('mail') ? 'mail' : (kanalFrei('whatsapp') ? 'whatsapp' : 'mail');
       kRadios.mail.checked = kanal === 'mail'; kRadios.whatsapp.checked = kanal === 'whatsapp';
       ['mail', 'whatsapp'].forEach(function (k) { var l = kRadios[k].parentNode; if (l && l.classList) { l.classList.toggle('an', kRadios[k].checked); l.classList.toggle('ld-n-kaus', kRadios[k].disabled); } });   // R1-11
