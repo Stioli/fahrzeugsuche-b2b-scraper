@@ -1,4 +1,10 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.6, Stand 02.12.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.7, Stand 05.12.2026
+   2.7: Paket C9 „Nachricht an den Kunden“ (lead_senden, VERTRAG-C Abschnitt 9): Knopf „Nachricht schreiben“ statt „Nachfass-Entwurf“, nur wenn lead_senden
+   auf „status“ antwortet und der Schalter nicht „aus“ ist (sonst bleibt der heutige Dialog). Dialog in fester Reihenfolge: Sperren/Hinweise, Lage und Vorlage,
+   Kanal, Angaben, Text, Claude (ohne_signatur), eigene Anhänge (Bilder auf 1600 px, JPEG 0,8; höchstens 3 Dateien, zusammen 1 MB), Vorschau im iframe mit sandbox
+   (srcdoc, ohne Skripte), Pflicht-Haken, „Jetzt senden“. WhatsApp-Weg mit 2. und 3. Nachricht und „Gesendet – eintragen“. Karte: Abzeichen für Sperren und
+   „Mail nicht zustellbar“, „Kein Kontakt gewünscht“, gesperrte Wege nur als Text. Liste: Kasten „n Antworten zum Prüfen“, Schnellfilter „Antwort da“.
+   „Kontakt erfassen“: Besuch oder Beratung, WhatsApp-Zustimmung, Wiedermelden. Widerspruch entscheiden mit sperre_id (N3). Demo: Nr. 9201–9214.
    2.6: Paket WÜ „WhatsApp-Anfrage erfassen“: neuer Knopf neben „+ Neue Anfrage“. Der Verkäufer fügt den kopierten WhatsApp-Chat ein, „Lesen“ (leads_api
    whatsapp_lesen, schreibt nichts) liest Name, Telefon, Fahrzeug-Nr. und Kundentext, jedes Feld mit Kennzeichen erkannt / bitte prüfen / fehlt und änderbar;
    Hinweis bei doppelter Anfrage (gleiches Fahrzeug + Telefon in 30 Tagen) mit Sprung zur vorhandenen Anfrage; „Anfrage anlegen“ (whatsapp_anlegen, über = WhatsApp).
@@ -59,7 +65,8 @@
     kopf: null, kopfKnoepfe: [], fEls: {}, dtKnoepfe: [], resetEl: null, dbT: null,
     waehlen: false, waehl: {}, sammelEl: null, sammelLaeuft: false, rankEl: null, rankBody: null, rankOffen: null, chkAlle: null, zuteilLaeuft: {},
     offenId: null, bekannt: null, timer: null, laedt: false, letzte: 0,
-    pushMsg: null, swRegistriert: false, visHook: false, anrufTimer: null, anrufLaeuft: false
+    pushMsg: null, swRegistriert: false, visHook: false, anrufTimer: null, anrufLaeuft: false,
+    sendenSt: null, sperreIds: {}, antwortBox: null, antworten: null, antwOffen: false   // Paket C9: Status lead_senden, Sperr-Ids (N3), „Antworten zum Prüfen“
   };
 
   // Aus einem Push-Link (#anfragen&id=123 oder alt #leads&id=123) den Lead merken und den Reiter vorwählen.
@@ -267,6 +274,25 @@
     + '.ld-w-treffer-knoepfe .btn,.ld-w-kand{min-height:40px;padding:6px 12px;font-size:14px}.ld-w-kand{margin:2px 6px 2px 0}'
     + '.ld-w-fmt{margin:8px 0}.ld-w-fmt label{display:flex;gap:8px;align-items:flex-start;font-weight:600}.ld-w-fmt input{margin-top:3px}.ld-w-neu{margin:0 0 8px}.ld-w-neu .btn{min-height:40px;padding:6px 12px;font-size:14px}'
     + '@media (max-width:520px){.ld-w-zeile{grid-template-columns:1fr}.ld-w-lesen .btn{width:100%}}'
+    /* Version 2.7 (Paket C9): Nachricht an den Kunden, Sperren, Antworten zum Prüfen. Schrift nur #1A2333/#4A5F78/#0A5CD0, Rot und Gold nur für Rahmen und Flächen */
+    + '.ld-n-ab{margin:0 0 14px;min-width:0}.ld-n-ab:empty{display:none}.ld-n-h{font-family:var(--font-heading);font-size:17px;font-weight:700;color:var(--ink);margin:4px 0 10px}.ld-n-h:focus,.ld-n-erg:focus{outline:3px solid var(--blau-dark);outline-offset:2px}'
+    + '.ld-n-fs{border:1px solid var(--border);border-radius:12px;padding:8px 12px 2px;margin:0 0 14px;min-width:0}.ld-n-fs legend{font-weight:700;padding:0 4px;color:var(--ink)}'
+    + '.ld-n-lagezeile,.ld-n-ausl{margin:0 0 8px;color:var(--ink);overflow-wrap:anywhere}.ld-n-kopf{overflow-wrap:anywhere}'
+    + '.ld-n-knoepfe{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}.ld-n .btn,.ld-antw .btn{min-height:44px}.ld-n .btn-block+.btn-block{margin-top:8px}'
+    + '.ld-n input[type=datetime-local]{width:100%;font-family:var(--font-body);font-size:16px;color:var(--ink);background:#fff;border:1px solid #C9D5E6;border-radius:12px;padding:10px 14px;min-height:var(--tap)}.ld-n input[type=file]{max-width:100%;min-height:44px}'
+    + '.ld-n-rahmen{display:block;width:100%;max-width:100%;height:60vh;min-height:320px;border:1px solid var(--border);border-radius:12px;background:#fff;margin:8px 0}'
+    + '.ld-n-anh{list-style:none;margin:8px 0;padding:0}.ld-n-anh li{padding:8px 0;border-top:1px solid var(--border);overflow-wrap:anywhere;color:var(--ink)}'
+    + '.ld-n-anhkasten{border:2px solid var(--gold);background:var(--gold-bg);border-radius:12px;padding:10px 14px;margin:12px 0;color:var(--ink)}.ld-n-anhkasten h4{margin:0 0 6px;font-size:16px}.ld-n-anhkasten ul{list-style:none;margin:0;padding:0}.ld-n-anhkasten li{margin:0 0 10px;overflow-wrap:anywhere}'
+    + '.ld-n-mini{display:block;max-width:100%;max-height:160px;margin-top:6px;border:1px solid var(--border);border-radius:8px}'
+    + '.ld-n-bild{margin:12px 0}.ld-n-bild img{display:block;max-width:100%;height:auto;border:1px solid var(--border);border-radius:12px}.ld-n-bild figcaption{font-size:14px;color:var(--sub);margin-top:6px}'
+    + '.ld-n-pflicht{list-style:none;margin:0 0 12px;padding:0}.ld-n-pflicht li{margin:0 0 4px;color:var(--ink)}.ld-n-ul{margin:6px 0 0 18px;padding:0}'
+    + '.ld-n-aus{opacity:.6;pointer-events:none}.ld-n-wid{border:2px solid var(--gold);background:var(--gold-bg);border-radius:12px;padding:10px 14px;margin:10px 0;color:var(--ink)}'
+    + '.banner.fehler.ld-c9-fehler{color:var(--ink)}.pill.ld-c9-marke.rot{color:var(--ink);border:1px solid var(--rot-text)}'
+    + '.ld-antw{margin:0 0 12px}.ld-antw-det{border:2px solid var(--gold);background:var(--gold-bg);border-radius:12px;padding:4px 14px;color:var(--ink)}'
+    + '.ld-antw-det summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:pointer}.ld-antw-liste{list-style:none;margin:0;padding:0}.ld-antw-liste li{padding:10px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}'
+    + '.ld-antw-andere{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}.ld-antw-andere .feld{flex:1 1 160px;margin:0}.ld-k-c9{border-top:1px solid var(--border);padding-top:12px;margin-top:4px}'
+    + '.ld-kv dt{overflow-wrap:normal;word-break:normal;hyphens:manual}.ld-radio label.ld-n-kaus{opacity:.6;cursor:not-allowed}'
+    + '@media (max-width:520px){.ld-n-knoepfe .btn,.ld-antw .btn{flex:1 1 100%}}'
     + '@media (max-width:420px){.ld-radio label{padding:8px 10px;font-size:14px}.ld-aktion .btn{flex:1 1 100%}.ld-leiste .btn{flex:1 1 100%}}';
   function css() {
     if (document.getElementById('ld-css')) return;
@@ -359,6 +385,33 @@
     }
     var err = new Error(msg); err.status = status; err.konflikt = konflikt; return err;
   }
+  /** Paket C9: Fehlerantwort von lead_senden {fehler, code, …} → Error mit .status, .code, .konflikt, .sperrgruende (und den übrigen Feldern).
+   *  .code fehlt nur, wenn die Function nicht selbst geantwortet hat (Netz, Zeitüberschreitung, Serverfehler): dann ist der Ausgang von „senden“ unklar.
+   *  Eine Gateway-Ablehnung 4xx (Anmeldung, Rechte, nicht eingespielt) bekommt code „gateway“: dort ist sicher nichts gesendet. */
+  async function sendenFehlerLesen(error) {
+    var msg = (error && error.message) || 'Fehler', status = null, code = '', extra = {};
+    var ctx = error && error.context;
+    if (ctx && typeof ctx.json === 'function') {
+      status = ctx.status || null;
+      try {
+        var j = await ctx.json();
+        if (j && typeof j.fehler === 'string' && j.fehler) {
+          msg = j.fehler; code = typeof j.code === 'string' ? j.code : (status === 409 ? 'konflikt' : 'fehler');
+          Object.keys(j).forEach(function (k) { if (k !== 'fehler' && k !== 'code') extra[k] = j[k]; });
+        } else msg = gatewayText(status, j, false);
+      } catch (e) { msg = gatewayText(status, null, false); }
+      if (!code && status && status >= 400 && status < 500 && status !== 408) code = 'gateway';
+    } else if (error && (error.name === 'FunctionsFetchError' || error.name === 'TypeError')) {
+      msg = gatewayText(null, null, true);
+    } else if (error && error.name === 'FunctionsRelayError') {
+      msg = gatewayText(null, { message: error.message }, false);
+    }
+    var err = new Error(msg);
+    Object.keys(extra).forEach(function (k) { err[k] = extra[k]; });
+    err.status = status; err.code = code; err.konflikt = code === 'konflikt';
+    err.sperrgruende = Array.isArray(extra.sperrgruende) ? extra.sperrgruende.map(String) : [];
+    return err;
+  }
   /** Ruft die Edge Function leads_api auf – gleiche Aktion und gleiche Nutzdaten wie im Dashboard. */
   async function api(aktion, body) {
     if (EG.demo) return demoApi(aktion, body || {});
@@ -443,8 +496,9 @@
   var ALLE_MS = 5 * 60 * 1000;
   /** Alle Anfragen (Edge Function leads_liste, nur lesend). */
   async function holeAlle() {
+    sendenNachLaden();   // Paket C9: Status lead_senden und „Antworten zum Prüfen“ nebenher (wartet nicht)
     if (EG.demo) return (await demoApi('alle', {})).leads;
-    var r = await EG.sb.functions.invoke('leads_liste', { body: {} });
+    var r = await EG.sb.functions.invoke('leads_liste', { body: { mit: ['sperre', 'zusatz'] } });
     if (r.error) {
       var text = '';
       try { var j = await r.error.context.json(); text = j.fehler || ''; } catch (e) { /* keine JSON-Antwort */ }
@@ -658,11 +712,15 @@
     if (z.anfrage) pills.push(EG.pill('Anfrage ' + EG.fmtDatum(z.anfrage), 'grau'));
     if (z.inzahlungnahme) pills.push(EG.pill('Inzahlungnahme', ''));
     if (z.finanzierung) pills.push(EG.pill('Finanzierung', ''));
+    c9Abzeichen(z, EG.fmtDatum).forEach(function (a) { var p = EG.pill(a[0], a[1]); p.classList.add('ld-c9-marke'); pills.push(p); });   // Paket C9: Sperren, „Mail nicht zustellbar“
     var wa = waNummer(z.telefon);
+    var alleAus = !!(z.sperre && !z.sperre.neue_anfrage && (z.sperre.kanaele || []).indexOf('alle') >= 0);   // Paket C9: gesperrter Weg nur als Text, ohne Link
     var tel = z.telefon ? h('div', { class: 'ld-zeile ld-tel' }, '☎ ',
-      h('a', { href: 'tel:' + z.telefon.replace(/[^\d+]/g, ''), text: z.telefon, onclick: function () { anrufMerken(z.id); } }),
-      wa ? h('a', { class: 'ld-wa', href: 'https://wa.me/' + wa, target: '_blank', rel: 'noopener', text: 'WhatsApp', 'aria-label': 'WhatsApp an ' + z.telefon, onclick: function () { anrufMerken(z.id, { ergebnis: 'geschrieben', kanal: 'whatsapp' }); } }) : null) : null;
-    var mail = z.email ? h('div', { class: 'ld-zeile ld-tel' }, '✉ ', h('a', { href: 'mailto:' + z.email, text: z.email })) : null;
+      c9KanalGesperrt(z, 'telefon') ? h('span', { text: z.telefon + (alleAus ? ' (kein Kontakt gewünscht)' : ' (keine Anrufe gewünscht)') })
+        : h('a', { href: 'tel:' + z.telefon.replace(/[^\d+]/g, ''), text: z.telefon, onclick: function () { anrufMerken(z.id); } }),
+      wa && !c9KanalGesperrt(z, 'whatsapp') ? h('a', { class: 'ld-wa', href: 'https://wa.me/' + wa, target: '_blank', rel: 'noopener', text: 'WhatsApp', 'aria-label': 'WhatsApp an ' + z.telefon, onclick: function () { anrufMerken(z.id, { ergebnis: 'geschrieben', kanal: 'whatsapp' }); } }) : null) : null;
+    var mail = z.email ? h('div', { class: 'ld-zeile ld-tel' }, '✉ ', c9KanalGesperrt(z, 'mail') ? h('span', { text: z.email + (alleAus ? ' (kein Kontakt gewünscht)' : ' (keine Mails gewünscht)') })
+      : h('a', { href: 'mailto:' + z.email, text: z.email })) : null;
     var anlagen = z.anlagen ? h('div', { class: 'ld-zeile ld-tel' },
       /^https:\/\//i.test(String(z.sp_url || '')) ? h('a', { href: z.sp_url, target: '_blank', rel: 'noopener', text: 'Anlagen in SharePoint' }) : 'Anlagen vorhanden (in SharePoint, Link fehlt)') : null;
     // Kontaktblock: nur belegte Zeilen
@@ -693,7 +751,9 @@
         h('button', { type: 'button', class: 'btn btn-primary', text: 'Kontakt erfassen', onclick: function () { dlgKontakt(z, anrufVorbelegung(z)); } }),
         kannZuteilen(z) ? h('button', { type: 'button', class: 'btn btn-ghost', text: 'Mir zuteilen', title: 'Verkäufer = ' + S.me.kuerzel, onclick: function (ev) { mirZuteilen(z, ev.currentTarget); } }) : null,
         h('button', { type: 'button', class: 'btn btn-ghost', text: 'Bearbeiten', onclick: function () { dlgBearbeiten(z); } }),
-        h('button', { type: 'button', class: 'btn btn-ghost', text: 'Nachfass-Entwurf', onclick: function () { dlgEntwurf(z); } }),
+        sendenAn() ? h('button', { type: 'button', class: 'btn btn-ghost', text: 'Nachricht schreiben', onclick: function () { dlgNachricht(z); } })   // Paket C9
+          : h('button', { type: 'button', class: 'btn btn-ghost', text: 'Nachfass-Entwurf', onclick: function () { dlgEntwurf(z); } }),
+        sendenDa() ? h('button', { type: 'button', class: 'btn btn-ghost', text: 'Kein Kontakt gewünscht', onclick: function () { dlgSperre(z); } }) : null,   // E-am: auch bei Schalter aus
         istTermin(z) ? h('button', { type: 'button', class: 'btn btn-ghost ld-akte', text: 'Verkaufsakte anlegen', onclick: function () { verkaufsakteAnlegen(z); } }) : null));
   }
 
@@ -711,6 +771,7 @@
     ['heute', 'Heute dran', function (z, t) { return !istZu(z) && (istNeu(z, t) || (!!z.wiedervorlage && z.wiedervorlage <= t && z.wiedervorlage >= ymdPlus(t, -30))); }],
     ['neu', 'Neu', function (z, t) { return !istZu(z) && istNeu(z, t); }],
     ['ueber', 'Überfällig', function (z, t) { return !istZu(z) && !!z.wiedervorlage && z.wiedervorlage < t && z.wiedervorlage >= ymdPlus(t, -30); }],
+    ['antwort', 'Antwort da', function (z) { return !istZu(z) && c9AntwortDa(z); }],   // Paket C9: Kunde hat seit dem letzten eigenen Kontakt geantwortet
     ['offen', 'Offen', function (z) { return !istZu(z); }],
     ['alle', 'Alle', function () { return true; }],
     ['alt', 'Alt', function (z, t) { return !istZu(z) && !!z.wiedervorlage && z.wiedervorlage < ymdPlus(t, -30); }],
@@ -1109,6 +1170,7 @@
     var lid = String(lead.id), neu = Object.assign({}, lead, { id: lid }), i = -1;
     delete neu._h;                                  // gemerkter Suchtext gilt nicht mehr
     S.alle.forEach(function (x, n) { if (x.id === lid) i = n; });
+    if (i >= 0) c9ZeileBehalten(S.alle[i], neu);   // C9 R1-4: lead_senden liefert die Zeile ohne sperre/zusatz
     if (i >= 0) S.alle[i] = neu; else S.alle.push(neu);
     return true;
   }
@@ -1356,6 +1418,7 @@
     } else {
       out.push(rankingBauen());
       if (istChef()) { S.sammelEl = sammelBauen(); out.push(S.sammelEl); }
+      S.antwortBox = h('div', { class: 'ld-antw', hidden: true }); out.push(S.antwortBox); antwortenZeichnen();   // Paket C9: „n Antworten zum Prüfen“
 
       var such = h('input', { type: 'search', id: 'ld-suche', placeholder: 'Suchen in allen Feldern …', 'aria-label': 'Suchen in allen Feldern', autocomplete: 'off', value: S.f.suche });
       such.addEventListener('input', function () { S.f.suche = such.value; zaehlerAktualisieren(); verzoegert(); });
@@ -1621,6 +1684,7 @@
       uebernZeile = h('p', { class: 'feld-hinweis', style: 'margin-bottom:14px', text: 'Für dein Konto ist noch kein Kürzel hinterlegt – „übernehmen“ ist deaktiviert.' });
     }
     var meld = h('div', {});
+    var c9f = sendenDa() ? kontaktZusatzFelder(heute) : null;   // Paket C9: Besuch, WhatsApp-Zustimmung, Wiedermelden (mit lead_senden, auch bei Schalter aus – E-am)
 
     function erg() { var c = radioEls.filter(function (r) { return r.checked; })[0]; return c ? c.value : 'erreicht'; }
     function umschalten() {
@@ -1630,6 +1694,7 @@
       terminZeile.hidden = e !== 'termin';
       grundFeld.hidden = e !== 'kein_interesse';
       kanalFeld.hidden = e !== 'geschrieben';
+      if (c9f) c9f.besuch.hidden = e !== 'erreicht';
       notizAktualisieren();
       if (!weiterManuell) weiter.value = weiterVorgabe(e);   // Handeingaben bleiben stehen
       weiterAktualisieren();
@@ -1643,7 +1708,7 @@
 
     var inhalt = h('div', {},
       h('p', { style: 'margin:0 0 10px;font-size:15px', text: (vollerName(z) || '(ohne Name)') + ' · ' + (z.status || 'ohne Status') }),
-      radios, vorschlag, terminZeile, grundFeld, kanalFeld, notizFeld, weiterFeld, wvFeld, uebernZeile, meld);
+      radios, vorschlag, terminZeile, grundFeld, kanalFeld, notizFeld, weiterFeld, wvFeld, uebernZeile, c9f ? c9f.el : null, meld);
 
     var prim = null;
     var p = EG.dialog({
@@ -1667,6 +1732,8 @@
               if (!ruhend && !wvInp.value) { wvInp.focus(); return 'Bitte den nächsten Kontakt eintragen: Datum wählen, Morgen, 2 Tage oder 1 Woche antippen, oder „Ruhend“ wählen.'; }
               if (!ruhend && wvInp.value < heute) { wvInp.focus(); return 'Der nächste Kontakt liegt in der Vergangenheit. Bitte ein Datum ab heute wählen.'; }
             }
+            if (c9f && e === 'erreicht' && c9f.bArt.value && (!c9f.bDatum.value || c9f.bDatum.value > heute)) { c9f.bDatum.focus(); return 'Bitte das Datum des Besuchs eintragen (heute oder früher).'; }
+            if (c9f && c9f.wm.value && c9f.wm.value < heute) { c9f.wm.focus(); return 'Das Datum fürs Wiedermelden liegt in der Vergangenheit. Bitte ein Datum ab heute wählen.'; }
             var daten = { id: z.id, ergebnis: e, notiz: notiz.value, grund: e === 'kein_interesse' ? grundSel.value : '', uebernehmen: !!(uebern && uebern.checked) };
             if (stand) daten.stand = stand;   // Konfliktschutz
             if (e === 'termin') { daten.schritt = 'Termin'; daten.termin_am = terminAm; daten.wiedervorlage = tDatum.value; }
@@ -1701,6 +1768,7 @@
     if (ergebnisR) {
       EG.toast('Kontakt gespeichert', 'ok');
       zeileUebernehmen(ergebnisR.lead);   // nur die Zeile; ohne lead (älteres Backend): volles Neuladen
+      if (c9f) await kontaktZusatzSpeichern(z, c9f, ergebnisWert);   // Paket C9
       if (ergebnisWert === 'termin') {
         var ja = await EG.bestaetigen('Termin ist eingetragen. Soll jetzt die Verkaufsakte angelegt werden?', { titel: 'Verkaufsakte anlegen?', ja: 'Verkaufsakte anlegen', nein: 'Später' });
         if (ja) verkaufsakteAnlegen(z);
@@ -2257,7 +2325,7 @@
     return kiApi({ aktion: 'status' }).then(function (v) { S.kiStatus = { t: Date.now(), v: v }; return v; },
       function () { S.kiStatus = { t: Date.now(), v: null }; return null; });
   }
-  function kiAnbinden(kiBox, z, f, hatWa, hatMail) {
+  function kiAnbinden(kiBox, z, f, hatWa, hatMail, opt) {   // opt (Paket C9): { ohneSignatur, waGruss }
     if (!hatWa && !hatMail) return;   // ohne Textfeld gäbe es nichts zu füllen
     kiStatusHolen().then(function (st) {
       if (!st || !document.body.contains(kiBox)) return;
@@ -2291,11 +2359,16 @@
         laufText.textContent = 'Claude schreibt den Entwurf … das dauert meist 20 bis 60 Sekunden.';
         ergebnis.replaceChildren();
         try {
-          var r = await kiApi({ id: String(z.id), stichworte: stich.value.trim(), kanal: kanal });
+          var kb = { id: String(z.id), stichworte: stich.value.trim(), kanal: kanal };
+          if (opt && opt.ohneSignatur) kb.ohne_signatur = true;   // Paket C9: Anrede, Gruß und Signatur setzt lead_senden
+          var r = await kiApi(kb);
           if (!document.body.contains(kiBox)) return;   // Dialog wurde inzwischen geschlossen
           var e = r.entwurf || {};
-          if (e.mail && f.mail && f.betr) { f.betr.value = e.mail.betreff || f.betr.value; f.mail.value = e.mail.text || f.mail.value; }
-          if (e.whatsapp && f.wa) f.wa.value = e.whatsapp.text || f.wa.value;
+          if (opt) kiTexteC9(e, f, opt);
+          else {
+            if (e.mail && f.mail && f.betr) { f.betr.value = e.mail.betreff || f.betr.value; f.mail.value = e.mail.text || f.mail.value; }
+            if (e.whatsapp && f.wa) f.wa.value = e.whatsapp.text || f.wa.value;
+          }
           felder.forEach(function (el) { el.dataset.orig = el.value; });
           f.links();
           var teile = [EG.banner('Das ist ein Entwurf von Claude. Bitte lesen und nach Bedarf ändern. Es wurde nichts gesendet.', 'info')];
@@ -2323,6 +2396,1205 @@
           zaehl, knopf, laufText, ergebnis,
           EG.istAdmin() && st.limit != null ? h('p', { class: 'feld-hinweis', text: 'Diesen Monat ' + (st.genutzt || 0) + ' von ' + st.limit + ' Claude-Antworten genutzt.' }) : null));
     });
+  }
+
+
+  /* ==== C9 rein (Anfang) ====
+     Paket C9: reine Hilfen für „Nachricht an den Kunden“, Liste und Demo – ohne DOM und ohne Netz (tests/paket_c9.test.ts lädt diesen Block per new Function). */
+  /** Feste Reihenfolge der Abschnitte im Dialog (VERTRAG-C Abschnitt 9): Sperren/Hinweise → Lage und Vorlage → Kanal → Angaben → Text → Claude
+      → Eigene Anhänge → „Vorschau ansehen“ → Vorschau → Pflicht-Haken → „Jetzt senden“. */
+  var C9_ABSCHNITTE = ['sperren', 'lage', 'kanal', 'angaben', 'text', 'ki', 'anhaenge', 'vorschau_knopf', 'vorschau', 'haken', 'senden'];
+  var C9_BILD_MAX = 1600, C9_JPEG_Q = 0.8;   // 5.11: längste Kante, JPEG-Qualität (Canvas, dabei fallen EXIF-Daten weg)
+  var C9_TYPEN = { 'application/pdf': 'PDF', 'image/jpeg': 'JPEG', 'image/png': 'PNG' };
+  var C9_KANAL_TEXT = { alle: 'Kein Kontakt', mail: 'Keine Mails', whatsapp: 'Keine WhatsApp', telefon: 'Keine Anrufe' };
+  var C9_ANTWORT_RE = /Kunde hat (?:per Mail |per WhatsApp )?geantwortet/i;
+  /** Zielmaß eines Bildes: längste Seite höchstens max (Standard 1600), Seitenverhältnis bleibt, nie vergrößert. */
+  function c9BildMass(w, hh, max) {
+    w = Math.max(1, Math.round(Number(w) || 1)); hh = Math.max(1, Math.round(Number(hh) || 1)); max = Number(max) || C9_BILD_MAX;
+    var f = Math.min(1, max / Math.max(w, hh));
+    return { w: Math.max(1, Math.round(w * f)), h: Math.max(1, Math.round(hh * f)), verkleinert: f < 1 };
+  }
+  /** Größe lesbar: „412 KB“, „1,4 MB“, „1 MB“ (1 MB = 1024 × 1024 Byte wie im Backend). */
+  function c9Groesse(bytes) {
+    var b = Math.max(0, Number(bytes) || 0);
+    if (b < 1024 * 1024) return Math.max(1, Math.round(b / 1024)) + ' KB';
+    return (Math.round(b / 1024 / 1024 * 10) / 10).toFixed(1).replace('.', ',').replace(/,0$/, '') + ' MB';
+  }
+  /** Prüft eigene Anhänge vor dem Senden (5.11; der Server prüft trotzdem). liste: [{ name, typ, bytes }], g: status.anhang. '' = in Ordnung, sonst Meldung. */
+  function c9AnhangPruefen(liste, g) {
+    g = g || {};
+    var maxA = typeof g.max_anzahl === 'number' ? g.max_anzahl : 3, maxB = typeof g.max_bytes === 'number' ? g.max_bytes : 1024 * 1024, summe = 0;
+    if (liste.length && (maxA <= 0 || maxB <= 0)) return 'Eigene Anhänge sind gerade ausgeschaltet.';   // R1-9: 0 = aus (lead_mail_anhang.ts)
+    if (liste.length > maxA) return 'Höchstens ' + maxA + (maxA === 1 ? ' Datei.' : ' Dateien.');
+    for (var i = 0; i < liste.length; i++) {
+      if (!C9_TYPEN[liste[i].typ]) return 'Nur PDF, JPEG oder PNG: „' + liste[i].name + '“ geht nicht.';
+      if (!(Number(liste[i].bytes) > 0)) return 'Die Datei „' + liste[i].name + '“ ist leer.';
+      summe += Number(liste[i].bytes);
+    }
+    if (summe > maxB) return 'Zu groß: zusammen höchstens ' + c9Groesse(maxB) + '.';
+    return '';
+  }
+  /** Name nach dem Verkleinern: die App schickt Bilder immer als JPEG, also Endung .jpg. */
+  function c9JpgName(name) {
+    var n = String(name || '').replace(/^.*[\\/]/, '').replace(/\.[^.]{1,5}$/, '');
+    return (n || 'Bild') + '.jpg';
+  }
+  /** Knopf „Nachricht schreiben“ nur, wenn lead_senden auf „status“ antwortet und der Schalter nicht „aus“ ist (sonst der alte Dialog). */
+  function c9SendenVerfuegbar(st) { return !!(st && typeof st.schalter === 'string' && st.schalter !== '' && st.schalter !== 'aus'); }
+  /** E-am (R1-1, F-1 = A): lead_senden antwortet auf „status“ (auch bei Schalter „aus“) – dann Sperr-Knopf, Abzeichen, Besuchsfeld und „Antworten zum Prüfen“. */
+  function c9SendenDa(st) { return !!(st && typeof st.schalter === 'string' && st.schalter !== ''); }
+  /** R1-4: Felder aus leads_liste (mit: sperre, zusatz), die eine Zeile aus lead_senden nicht enthält, von der alten Zeile übernehmen. */
+  function c9ZeileBehalten(alt, neu) {
+    ['sperre', 'zusatz'].forEach(function (k) { if (alt && !(k in neu) && alt[k] !== undefined) neu[k] = alt[k]; });
+    return neu;
+  }
+  /** Tag 1 und Tag 2 vorbelegen (E-am): Tag 2 ist nie gleich Tag 1. Fehlt er oder liegt er nicht danach, gilt der nächste Öffnungstag nach Tag 1 (Sonntag fällt weg, Samstag zählt – wie tageVorschlag). */
+  function c9TageVorschlag(tv) {
+    var re = /^\d{4}-\d{2}-\d{2}$/, t1 = tv && re.test(tv[0]) ? tv[0] : '', t2 = tv && re.test(tv[1]) ? tv[1] : '';
+    if (t1 && !(t2 > t1)) {
+      var p = t1.split('-').map(Number), d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + 1));
+      if (d.getUTCDay() === 0) d = new Date(d.getTime() + 86400000);
+      t2 = d.toISOString().slice(0, 10);
+    }
+    return [t1, t2];
+  }
+  /** Gründe im Kasten „Antworten zum Prüfen“ (lead_eingang, art „pruefen“); unbekannte Codes nie roh zeigen (R1-5). */
+  var C9_ANTW_GRUND = { mehrere_anfragen: 'mehrere Anfragen passen', nicht_gefunden: 'keine passende Anfrage gefunden', anderer_absender: 'Absender passt nicht zur Anfrage', eigene_mail: 'Mail aus dem eigenen Haus', probe_versand: 'Antwort auf eine Probe-Mail', zustellung_unklar: 'Zustellung unklar',
+    betreff_adresse: 'nur der Betreff passt – bitte die Anfrage prüfen', betreff_adresse_mehrere: 'nur der Betreff passt, mehrere Anfragen möglich' };
+  function c9AntwortGrund(code) { return Object.prototype.hasOwnProperty.call(C9_ANTW_GRUND, code) ? C9_ANTW_GRUND[code] : 'Grund unklar'; }
+  /** Pflicht-Haken im WhatsApp-Weg: Fahrzeug nicht verkauft (Stand unklar, R1-2), beide/alle Nachrichten gesendet, Hinweise gelesen. */
+  function c9WaHaken(r) {
+    var hk = [];
+    if (!r) return hk;
+    if (r.nicht_verkauft_noetig) hk.push({ schluessel: 'nicht_verkauft', text: 'Ich habe geprüft: Das Fahrzeug ist nicht verkauft.' });
+    if (r.datenschutz_text) hk.push({ schluessel: 'beide', text: r.eu_kurzform ? 'Alle Nachrichten gesendet' : 'Beide Nachrichten gesendet' });
+    if (r.hinweise_gelesen_noetig) hk.push({ schluessel: 'hinweise_gelesen', text: 'Hinweise gelesen' });
+    return hk;
+  }
+  /** Abzeichen der Karte aus leads_liste (mit: sperre, zusatz): [[Text, Art]]. fmt formatiert das Datum (YYYY-MM-DD). */
+  function c9Abzeichen(z, fmt) {
+    var a = [], s = z && z.sperre, k = s && Array.isArray(s.kanaele) ? s.kanaele : [];
+    fmt = fmt || function (x) { return x; };
+    if (s) {
+      var vl = s.vorlaeufig ? ' (vorläufig)' : '';
+      if (s.neue_anfrage) a.push(['Widerspruch vom ' + fmt(String(s.seit || '').slice(0, 10)) + ' – neue Anfrage', 'gold']);
+      else if (k.indexOf('alle') >= 0) a.push([C9_KANAL_TEXT.alle + vl, 'rot']);
+      else k.forEach(function (x) { if (C9_KANAL_TEXT[x]) a.push([C9_KANAL_TEXT[x] + vl, 'rot']); });
+    }
+    if (z && z.zusatz && z.zusatz.mail_unzustellbar) a.push(['Mail nicht zustellbar', 'rot']);
+    return a;
+  }
+  /** Kanal gesperrt? Neue Anfrage trotz Widerspruch (F6): Antworten erlaubt, nur WhatsApp bleibt zu. */
+  function c9KanalGesperrt(z, kanal) {
+    var s = z && z.sperre, k = s && Array.isArray(s.kanaele) ? s.kanaele : [];
+    if (!s) return false;
+    if (s.neue_anfrage) return kanal === 'whatsapp';
+    return k.indexOf('alle') >= 0 || k.indexOf(kanal) >= 0;
+  }
+  /** Schnellfilter „Antwort da“: neuester Eintrag, der entweder die Systemzeile „Kunde hat … geantwortet“ oder ein eigener Kontakt ist. */
+  function c9AntwortDa(z) {
+    var k = z && Array.isArray(z.kontakte) ? z.kontakte : null;
+    if (k) {
+      for (var i = 0; i < k.length; i++) {
+        var e = k[i] || {};
+        if (e.art === 'system' && C9_ANTWORT_RE.test(String(e.text || ''))) return true;
+        if (e.art === 'kontakt') return false;
+      }
+      return false;
+    }
+    // ältere Function ohne kontakte: Blöcke des Verlaufstexts von oben (neueste zuerst)
+    var bl = String((z && z.notiz) || '').split(/\r?\n\s*\r?\n/);
+    for (var j = 0; j < bl.length; j++) {
+      var kopf = bl[j].split(/\r?\n/)[0] || '';
+      if (/^\d{1,2}\.\d{1,2}\.\d{4}\s*-\s*System:/i.test(kopf)) { if (C9_ANTWORT_RE.test(kopf)) return true; continue; }
+      if (/^\d{1,2}\.\d{1,2}\.\d{4}\s*-\s*[A-ZÄÖÜ][A-ZÄÖÜ0-9]{1,2}:\s*(?:Kunde erreicht|nicht erreicht|Termin vereinbart|Angebot geschickt|Mitteilung gesendet|(?:(?:E-?)?Mail |WhatsApp )?geschrieben)/i.test(kopf)) return false;
+    }
+    return false;
+  }
+  /** Auslöser-Satz der neuesten Widerspruchs-Systemzeile (Verlaufszeile „- Auslöser: "…"“ aus lead_eingang) – nur zur Anzeige per textContent. */
+  function c9Ausloeser(z) {
+    var k = z && Array.isArray(z.kontakte) ? z.kontakte : [];
+    var texte = k.filter(function (e) { return e && e.art === 'system'; }).map(function (e) { return String(e.text || ''); });
+    if (!k.length && z && z.notiz) texte = String(z.notiz).split(/\r?\n\s*\r?\n/);
+    for (var i = 0; i < texte.length; i++) {
+      if (!/keinen Kontakt mehr|Widerspruch/i.test(texte[i])) continue;
+      var m = /(?:^|\n)[ \t]*(?:-[ \t]*)?Auslöser:[ \t]*"([^\n]*)"[ \t]*(?:\r?\n|$)/.exec(texte[i]);
+      if (m) return m[1];
+    }
+    return '';
+  }
+  /** Claude-Entwurf ohne Signatur fürs Textfeld: die erste Zeile ist die Anrede („Guten Tag …,“) – die setzt lead_senden selbst. */
+  function c9AnredeWeg(text) {
+    var z = String(text || '').replace(/\r\n/g, '\n').split('\n');
+    if (z.length && z[0].length <= 80 && /^(?:guten\s+(?:tag|morgen|abend)|hallo|sehr\s+geehrte[rs]?|liebe[rs]?|dear|hello|hi)(?:\s+[^\s,]{1,30}){0,5}\s*,?\s*$/i.test(z[0].trim())) {
+      z.shift();
+      while (z.length && z[0].trim() === '') z.shift();
+    }
+    return z.join('\n');
+  }
+  /** Gruß am Ende eines WhatsApp-Vorlagentexts (letzter Absatz „Viele Grüße …“). Claude schreibt ohne Gruß (ohne_signatur), die App hängt ihn wieder an. */
+  function c9WaGruss(text) {
+    var abs = String(text || '').replace(/\r\n/g, '\n').replace(/\s+$/, '').split(/\n[ \t]*\n/);
+    var l = abs.length > 1 ? abs[abs.length - 1] : '';
+    return /^(?:viele|freundliche|beste|liebe)\s+gr(?:ü|ue)(?:ß|ss)e|^(?:best|kind)\s+regards/i.test(l.trim()) ? l : '';
+  }
+  /** Lage-Zeile: „Termin am <ISO-Zeit>“ vom Server lesbar machen (Berliner Zeit); sonst unverändert. */
+  function c9LageText(t) {
+    var s = String(t || ''), m = /^Termin am (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z)$/.exec(s);
+    if (!m) return s;
+    var d = new Date(m[1]);
+    if (isNaN(d.getTime())) return s;
+    return 'Termin am ' + d.toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' })
+      + ', ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }) + ' Uhr';
+  }
+  /** Ergebnis von „Jetzt senden“ bzw. „Gesendet – eintragen“ als [Art, Text, Knopf]; Art ok|warn|fehler, Knopf '' | 'nachtragen' | 'stand'. */
+  function c9SendeMeldung(r, fmt, kanal) {
+    fmt = fmt || function (x) { return x; };
+    var wa = kanal === 'whatsapp';
+    if (!r) return ['warn', 'Keine Antwort vom Server. Bitte NICHT noch einmal senden, sondern „Stand prüfen“.', 'stand'];
+    if (r.status === 'laeuft') return ['warn', 'Die Nachricht wird gerade gesendet. Bitte NICHT noch einmal senden, sondern gleich „Stand prüfen“.', 'stand'];   // R1-8
+    if (r.status === 'unklar') return ['warn', r.text || 'Ob die Mail raus ist, ist noch unklar. Bitte NICHT noch einmal senden. Die App prüft in ‚Gesendete Elemente‘ und meldet sich.', 'stand'];
+    if (!r.gesendet) return ['fehler', 'Es wurde nichts gesendet (Stand: ' + (r.status || 'unbekannt') + ').', ''];
+    if (r.verlauf === 'nachtrag_noetig' || r.verlauf === 'fehler') return ['warn', (wa ? 'Die WhatsApp ist gesendet' : 'Die Mail ist raus') + ', aber der Eintrag in der Anfrage hat nicht geklappt. Bitte ‚Jetzt nachtragen‘ tippen.', 'nachtragen'];
+    if (r.verlauf === 'laeuft' || r.verlauf === 'offen') return ['warn', 'Gesendet. Der Eintrag in der Anfrage läuft noch – bitte gleich „Stand prüfen“.', 'stand'];
+    if (r.verlauf === 'nachtrag_pruefen') return ['warn', r.meldung || 'Gesendet. Bitte den Eintrag in der Anfrage prüfen.', ''];
+    if (r.verlauf === 'probe_ohne_eintrag') return ['ok', 'Gesendet an ' + (r.an || 'die Testadresse') + ' (Probebetrieb). In die Anfrage wurde nichts eingetragen, weil es keine TEST-Anfrage ist.', ''];
+    var nk = r.naechster_kontakt === 'ruhend' ? 'ruhend (kein nächster Kontakt)' : (r.naechster_kontakt ? 'nächster Kontakt ' + fmt(r.naechster_kontakt) : 'kein nächster Kontakt');
+    return ['ok', (wa ? 'Eingetragen' : 'Gesendet an ' + (r.an || 'den Kunden') + '. Eingetragen') + ': ‚geschrieben, wartet auf Antwort‘ (' + (wa ? 'WhatsApp' : 'Mail') + '), ' + nk + '.' + (r.wiederholt ? ' (Das war schon gesendet – nichts doppelt.)' : ''), ''];
+  }
+
+  /* Demo (?demo=1) für lead_senden: rein, alles nur im Speicher, nichts geht raus. Fälle stehen in lead.c9 (siehe demoC9Anfragen).
+     ctx: { heute, z (Zustand), schalter, admin, lead(id), waNr(tel), fmt(ymd), stempel(), zeile(lead), kuerzel, vorname }. Fehler wie sendenFehlerLesen. */
+  var C9_DEMO_VORLAGEN = [
+    ['N2', '', 'A', 'Mail-Anfrage ohne Telefonnummer'], ['N14', '', 'A', 'Anfrage außerhalb der Öffnungszeit'], ['N15', '1', 'A', 'Wunsch Besichtigung oder Probefahrt'],
+    ['N10', '', 'A', 'Fahrzeug verkauft'], ['N17', '', 'A', 'Händler- oder Exportanfrage'], ['N3', '', 'B', 'Tag 3, Infos gesendet, keine Reaktion'],
+    ['N13', '', 'B', 'Tag 7'], ['N12', '', 'B', 'Tag 14, „Wann darf ich mich wieder melden?“'], ['N8', '', 'C', 'am selben Tag'], ['N22', '', 'C', 'nach 2 Tagen'],
+    ['N23', '', 'C', 'nach 7 Tagen, Entscheidungshilfe'], ['N11a', '', 'D', 'Terminbestätigung'], ['N11b', '', 'D', 'Erinnerung am Vortag'],
+    ['N7', '', 'E', '„wie besprochen melde ich mich heute“']
+  ];
+  var C9_DOPPELT_ANREDE = 'Im Text steht oben schon eine Anrede. Die Anrede setzt die App selbst – bitte die erste Zeile löschen.';
+  var C9_DOPPELT_GRUSS = 'Im Text steht am Ende schon ein Gruß oder eine Signatur. Gruß und Signatur setzt die App selbst – bitte diese Zeilen löschen.';
+  function c9Demo(aktion, b, ctx) {
+    var Z = ctx.z, heute = ctx.heute;
+    b = b || {};
+    function plus(n) { var p = heute.split('-').map(Number), d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)); if (d.getUTCDay() === 0) d = new Date(d.getTime() + 86400000); return d.toISOString().slice(0, 10); }
+    function fehler(text, status, code, extra) { var e = new Error(text); e.status = status; e.code = code; e.sperrgruende = (extra && extra.sperrgruende) || []; e.konflikt = code === 'konflikt'; throw e; }
+    function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function pw(s) { var x = 7, t = String(s); for (var i = 0; i < t.length; i++) x = (x * 31 + t.charCodeAt(i)) >>> 0; var h8 = ('0000000' + x.toString(16)).slice(-8); return new Array(9).join(h8); }
+    function zeileOhne(z) { var l = ctx.zeile(z); delete l.sperre; delete l.zusatz; return l; }   // wie lead_senden (leadZeileVoll ohne sperre/zusatz, R1-4)
+    function de(ymd) { var p = String(ymd || '').split('-'); return p.length === 3 ? p[2] + '.' + p[1] + '.' + p[0] : ''; }
+    function eintrag(z, kopf, zeilen) {   // neuer Block oben im Verlauf, wie notizBlock
+      z.notiz = [de(heute) + ' - ' + kopf].concat(zeilen.map(function (x) { return '- ' + x; })).join('\n') + (z.notiz ? '\n\n' + z.notiz : '');
+      z.geaendert = ctx.stempel();
+    }
+    var z = b.id !== undefined && b.id !== null ? ctx.lead(String(b.id)) : null;
+    var mitLead = { lage: 1, vorschau: 1, senden: 1, whatsapp_text: 1, whatsapp_eintragen: 1, zusatz: 1, sperre_setzen: 1 };
+    if (mitLead[aktion] && !z) fehler('Diese Anfrage gibt es nicht.', 404, 'nicht_gefunden');
+    if (z && b.stand && z.geaendert && b.stand !== z.geaendert && (aktion === 'vorschau' || aktion === 'senden' || aktion === 'whatsapp_eintragen')) fehler('Diese Anfrage wurde inzwischen geändert. Bitte die Liste neu laden.', 409, 'konflikt');
+
+    function lage(z) {
+      var f = z.c9 || 'erst', zs = z.zusatz || {}, s = z.sperre || null;
+      var erst = /^(erst|aelter5|verkauft|unzustellbar|neue_anfrage)/.test(f);
+      var basis = s && !s.neue_anfrage ? 'gesperrt' : erst ? 'erstantwort' : f === 'besuch2' ? 'nach_besuch' : f === 'termin_morgen' ? 'termin' : 'nachfassen';
+      var g = { erstantwort: 'A', nachfassen: 'B', nach_besuch: 'C', termin: 'D' }[basis] || '';
+      var sperren = [], hinweise = [], kg = { mail: '', whatsapp: '' }, seit = s ? de(String(s.seit || heute).slice(0, 10)) : '';
+      if (basis === 'gesperrt') sperren.push('Widerspruch vom ' + seit + (s.vorlaeufig ? ' (vorläufig, bitte bestätigen)' : '') + '. Es wird nichts gesendet.');
+      if (s && s.neue_anfrage) {
+        sperren.push('Widerspruch vom ' + seit + '. Diese Anfrage ist neu: Antworten ist erlaubt, Nachfassen nicht.');
+        kg.whatsapp = 'Widerspruch vom ' + seit + ': WhatsApp bleibt gesperrt.';
+        hinweise.push('Sperre: Diese Anfrage ist neu. Antworten ist erlaubt, Nachfassen nicht.');
+      }
+      if (f === 'aelter5') hinweise.push('Die Anfrage ist älter als 5 Tage. Dafür gibt es keine freigegebene Vorlage (E32). Bitte mit Claude oder dem Skill antworten.');
+      if (f === 'n13') hinweise.push('Schon 2 Nachrichten ohne Antwort. Besser länger warten oder anrufen, wenn der Kunde um Rückruf gebeten hat.');
+      if (f === 'ruhend') hinweise.push('Ruhend: Laut Regel (E107) schreiben wir von uns aus nicht mehr. Nur ein vereinbarter Kontakt (N7) ist möglich.');
+      if (f === 'antwort') hinweise.push('Der Kunde hat geantwortet. Bitte zuerst die Antwort im Postfach anfragen@ lesen.');
+      if (f === 'verkauft') hinweise.push('Laut Nachtlauf ist das Fahrzeug nicht mehr online. Bitte vor dem Schreiben prüfen, ob es verkauft ist.');
+      var waNr = ctx.waNr(z.telefon);
+      var waOk = !!waNr && (z.ueber === 'WhatsApp' || !!zs.whatsapp_zustimmung_am) && !kg.whatsapp;
+      if (!kg.whatsapp && !waOk) kg.whatsapp = waNr ? 'WhatsApp nur, wenn der Kunde dort geschrieben oder zugestimmt hat.' : 'Keine Handynummer in der Anfrage.';
+      if (!z.email) kg.mail = 'Die Anfrage hat keine Mailadresse.';
+      var kan = []; if (!kg.mail) kan.push('mail'); if (waOk) kan.push('whatsapp');
+      var auswahl = C9_DEMO_VORLAGEN.map(function (v) {
+        var grund = '';
+        if (basis === 'gesperrt') grund = 'Widerspruch: Es wird nichts gesendet.';
+        else if (v[0] === 'N7') grund = f === 'ruhend' || zs.wiedermelden_am === heute ? '' : 'N7 nur bei einem vereinbarten Kontakt (heute).';
+        else if (v[2] !== g) grund = { A: 'Nur für die erste Antwort auf eine Anfrage.', B: 'Nur zum Nachfassen nach einer schriftlichen Antwort.', C: 'Nur nach einem Besuch oder einer Beratung.', D: 'Nur bei einem eingetragenen Termin.' }[v[2]];
+        else if (f === 'aelter5') grund = 'Anfrage ist älter als 5 Tage: keine freigegebene Vorlage (E32). Bitte mit Claude oder dem Skill antworten.';
+        else if (f === 'ruhend' && v[2] === 'B') grund = 'Ruhend: Laut Regel (E107) schreiben wir von uns aus nicht mehr.';
+        else if (v[0] === 'N10' && f !== 'verkauft') grund = 'N10 nur, wenn das Fahrzeug nicht mehr im Bestand ist.';
+        else if (v[0] === 'N17' && zs.kundentyp !== 'haendler') grund = 'N17 – nur bei Händler oder Export.';
+        else if (v[0] === 'N8') grund = 'N8 passt nur am Tag des Besuchs. Vorschlag: N22.';
+        else if (v[0] === 'N11b' && f !== 'termin_morgen') grund = 'Erinnerung nur am Vortag des Termins.';
+        return { nr: v[0], fassung: v[1], titel: v[3], gruppe: v[2], kanaele: kan.slice(), erlaubt: !grund, grund: grund };
+      });
+      var vs = { verkauft: 'N10', n13: 'N13', besuch2: 'N22', termin_morgen: 'N11b', ruhend: 'N7', antwort: 'N3' }[f] || (erst ? (zs.kundentyp === 'haendler' ? 'N17' : 'N2') : 'N3');
+      var vsA = auswahl.filter(function (a) { return a.nr === vs && a.erlaubt; })[0] || null;
+      var n = Number(z.nachfass_anzahl) || 0, termin = z.termin_am ? new Date(z.termin_am) : null;
+      var lt = { erstantwort: 'Erstantwort', gesperrt: 'Widerspruch: keine Nachricht', nach_besuch: 'nach Besuch am ' + de(zs.besuch_am) + ', 0 Nachrichten seitdem',
+        termin: termin && !isNaN(termin.getTime()) ? 'Termin am ' + termin.toISOString().replace(/\.\d+Z$/, 'Z') : 'Termin', nachfassen: 'Nachfassen, ' + n + ' Nachricht' + (n === 1 ? '' : 'en') + ' ohne Antwort' }[basis];
+      return {
+        lage: basis, basis_lage: basis, lage_text: lt, vorschlag: vsA ? { nr: vsA.nr, fassung: vsA.fassung, kanal: 'mail', titel: vsA.titel } : null, auswahl: auswahl, kanal_gruende: kg,
+        zusatz: { anrede: zs.anrede || '', anrede_vorschlag: zs.anrede_vorschlag || '', kundentyp: zs.kundentyp || '', sprache: 'de', whatsapp_zustimmung_am: zs.whatsapp_zustimmung_am || '',
+          wiedermelden_am: zs.wiedermelden_am || '', besuch_am: zs.besuch_am || '', besuch_art: zs.besuch_art || '', mail_unzustellbar: !!zs.mail_unzustellbar },
+        sperren: sperren, fahrzeug: { stand: f === 'verkauft' ? 'nicht_im_bestand' : 'im_bestand', nachtlauf: f !== 'verkauft', seite: f === 'verkauft' ? 'nicht_im_bestand' : 'im_bestand', bild: f !== 'erst_ohne_bild' && f !== 'verkauft' },
+        serie: { anzahl: n }, hinweise: hinweise, stichworte: [], erstantwort: erst, verspaetung: f === 'erst_2tage' ? 'ja' : f === 'aelter5' ? 'zu_alt' : 'nein',
+        neue_anfrage_gesperrt: !!(s && s.neue_anfrage), tage_vorschlag: c9TageVorschlag([plus(1)]), letzte_vorlage: null, whatsapp_nummer: !!waNr, stand: z.geaendert, probe: ctx.schalter === 'probe', versand: []
+      };
+    }
+    function anrede(z) {
+      var a = (z.zusatz || {}).anrede;
+      return a === 'herr' ? 'Guten Tag Herr ' + z.name : a === 'frau' ? 'Guten Tag Frau ' + z.name : a === 'neutral' ? 'Guten Tag' : '';
+    }
+    function braucht(v, l) {
+      return { tage: (v.gruppe === 'A' && v.nr !== 'N10') || v.nr === 'N13' || v.nr === 'N3', termin: v.gruppe === 'D', sachantwort: v.nr === 'N2', optionen: v.nr === 'N23', vorOrt: v.nr === 'N15' && !!l };
+    }
+    function text(v, z, fe, l) {
+      var modell = [z.hersteller, z.modell].filter(Boolean).join(' ') || 'Fahrzeug', br = braucht(v, l), t = [];
+      if (l.erstantwort && l.verspaetung === 'ja') t.push('Ihre Anfrage zum ' + modell + ' (Nr. ' + (z.fahrzeugnr || '–') + ') ist bei mir liegen geblieben, das hole ich hiermit nach.');
+      t.push('vielen Dank für Ihr Interesse am ' + modell + '. (Demo-Text der Vorlage ' + v.nr + (v.fassung ? ' ' + v.fassung : '') + ' – ' + v.titel + '.)');
+      if (br.sachantwort) t.push(fe.sachantwort || '');
+      if (br.tage) t.push('Gerne rufe ich Sie am ' + ctx.fmt(fe.tag1 || l.tage_vorschlag[0]) + ' oder am ' + ctx.fmt(fe.tag2 || l.tage_vorschlag[1]) + ' an.');
+      if (v.gruppe === 'C' && fe.punkt) t.push(fe.punkt);
+      return t.filter(Boolean).join('\n\n');
+    }
+    function vorlage(l) {
+      var w = b.vorlage || {}, v = l.auswahl.filter(function (a) { return a.nr === String(w.nr || '') && (a.fassung || '') === String(w.fassung || ''); })[0];
+      if (!v) fehler('Vorlage unbekannt.', 400, 'eingabe');
+      return v;
+    }
+    function doppelt(t) {
+      var zl = String(t).split('\n').map(function (x) { return x.trim(); }).filter(Boolean), aus = [], ende = zl.slice(-8);
+      function kurz(x) { return x.length > 60 ? x.slice(0, 59).replace(/\s+$/, '') + '…' : x; }
+      if (zl.length && zl[0].length <= 80 && /^(?:guten\s+(?:tag|morgen|abend)|hallo|sehr\s+geehrte[rs]?|liebe[rs]?)(?:\s+\S{1,20}){0,5}\s*[,!]?$/i.test(zl[0])) aus.push(C9_DOPPELT_ANREDE + ' Gefunden: „' + kurz(zl[0]) + '“.');
+      var gruss = ende.filter(function (x) { return x.length <= 60 && !/\?$/.test(x) && !/gr(?:ü|ue)(?:ß|ss)(?:e|en)?\s+an\s/i.test(x) && /^(?:mit\s)?(?:freundliche[nm]?|beste[nm]?|herzliche[nm]?|viele[nm]?)?\s?gr(?:ü|ue)(?:ß|ss)/i.test(x); })[0];
+      var merk = /(?:autohaus\s+stieber\s+gmbh|gesch(?:ä|ae)ftsf(?:ü|ue)hrer|amtsgericht|hrb\s?\d|ust-?id|tel(?:efon)?\.?\s{0,3}:?\s{0,3}(?:\+49|0)\s?711)/gi;
+      var tr = ende.map(function (x) { return { z: x, n: (x.match(merk) || []).length }; }).filter(function (q) { return q.n > 0; });
+      var summe = tr.reduce(function (s0, q) { return s0 + q.n; }, 0);
+      var sig = tr.filter(function (q) { return q.z.length <= 50 && !/[.!?]$/.test(q.z); })[0] || (summe >= 2 ? tr[0] : null);
+      var zeile = gruss !== undefined ? gruss : (sig ? sig.z : undefined);
+      if (zeile !== undefined) aus.push(C9_DOPPELT_GRUSS + ' Gefunden: „' + kurz(zeile) + '“.');
+      return aus;
+    }
+    function bildUrl(farbe, wort) {
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="' + farbe + '"/><text x="320" y="190" font-family="Arial" font-size="30" text-anchor="middle" fill="#1A2333">' + wort + '</text></svg>');
+    }
+    function mail(z) {
+      var l = lage(z), v = vorlage(l), zs = z.zusatz || {}, fe = b.felder || {}, best = b.bestaetigt || {}, f = z.c9 || '';
+      if (zs.mail_unzustellbar) fehler('An diese Adresse kam zuletzt eine Unzustellbar-Meldung. Bitte Adresse prüfen.', 409, 'unzustellbar');
+      var anh = Array.isArray(b.eigene_anhaenge) ? b.eigene_anhaenge : [], summe = 0;
+      if (anh.length > 3) fehler('Höchstens 3 Dateien.', 422, 'gesperrt', { sperrgruende: ['Höchstens 3 Dateien.'] });
+      var groessen = anh.map(function (a) { var s = String(a.daten_b64 || ''); return Math.floor(s.length * 3 / 4) - (/==$/.test(s) ? 2 : /=$/.test(s) ? 1 : 0); });
+      groessen.forEach(function (x) { summe += x; });
+      if (summe > 1048576) fehler('Die Dateien sind zusammen zu groß (höchstens 1 MB). Bitte einen Anhang entfernen oder verkleinern.', 413, 'zu_gross');
+      var vt = text(v, z, fe, l), koerper = typeof b.text === 'string' ? b.text.replace(/\r\n/g, '\n').trim() : vt;
+      var herkunft = b.quelle === 'ki' ? 'ki' : (koerper !== vt ? 'geaendert' : 'vorlage');
+      var erst = l.erstantwort && v.gruppe === 'A', sperr = [], regel = [], weich = [];
+      if (!v.erlaubt) sperr.push(v.grund);
+      if (!z.email) sperr.push('Die Anfrage hat keine eindeutige Mailadresse.');
+      if (!zs.anrede) sperr.push('Bitte die Anrede wählen.');
+      if (erst && !zs.kundentyp) sperr.push('Bitte wählen, ob der Kunde Privatperson, Firma oder Händler ist.');
+      if (braucht(v, l).sachantwort && !fe.sachantwort && fe.keine_sachfrage !== true) sperr.push('Bitte die Sachantwort schreiben oder „Der Kunde hat keine Sachfrage gestellt“ ankreuzen.');
+      if (v.nr === 'N23' && !(fe.optionen || []).length) sperr.push('N23 braucht mindestens eine Option.');
+      if (herkunft !== 'vorlage') {
+        if (koerper === '') sperr.push('Der Text an den Kunden ist leer.');
+        doppelt(koerper).forEach(function (x) { sperr.push(x); });
+        if (/rabatt|nachlass|reserv/i.test(koerper)) regel.push('Der Text spricht von Rabatt, Nachlass oder Reservieren. Ein Nachlass darf weder zugesagt noch angedeutet werden (nur der Chef entscheidet).');
+      }
+      if (erst && l.verspaetung === 'ja' && !/liegen geblieben/.test(koerper)) weich.push('Verspätungs-Satz fehlt (E32).');
+      var pf = [];
+      if (erst) {
+        pf.push({ teil: 'Signatur', status: 'ok', grund: 'mit deinem Vornamen' }, { teil: 'Datenschutz-Satz', status: 'ok', grund: '' },
+          { teil: 'EU-Mitteilung', status: zs.kundentyp === 'privat' ? 'ok' : 'entfaellt', grund: zs.kundentyp === 'privat' ? 'Privatperson: Bild im Anhang' : 'nur bei Privatperson' },
+          { teil: 'Fahrzeugbild mit Link', status: l.fahrzeug.bild ? 'ok' : 'entfaellt', grund: l.fahrzeug.bild ? '' : 'Auf der Fahrzeugseite ist kein Bild: die Mail geht ohne Bild, mit Link.' });
+        if (l.verspaetung === 'ja') pf.push({ teil: 'Verspätungs-Satz', status: /liegen geblieben/.test(koerper) ? 'ok' : 'fehlt', grund: 'Anfrage älter als 24 Stunden (E32)' });
+        if (f === 'verkauft' && v.nr !== 'N10') { pf.push({ teil: 'Fahrzeugstand geprüft', status: 'fehlt', grund: 'Das Fahrzeug ist nicht mehr im Bestand. Vorschlag: N10.' }); sperr.push('Das Fahrzeug ist nicht mehr im Bestand. Vorschlag: N10.'); }
+        else pf.push({ teil: 'Fahrzeugstand geprüft', status: 'ok', grund: f === 'verkauft' ? 'nicht mehr im Bestand (Fahrzeugseite)' : 'Nachtlauf und Fahrzeugseite' });
+      } else pf.push({ teil: 'Fahrzeugstand geprüft', status: 'entfaellt', grund: 'Folgemail (ohne Link und Bild)' });
+      pf.push(anh.length ? { teil: 'Eigene Anhänge', status: best.anhaenge_geprueft ? 'ok' : 'fehlt', grund: 'Pflicht-Haken: Anhänge geöffnet und geprüft' } : { teil: 'Eigene Anhänge', status: 'entfaellt', grund: 'keine eigenen Anhänge' });
+      var bst = [];
+      if (erst) bst.push({ schluessel: 'gelesen', text: 'Ich habe die Kundenanfrage gelesen. Jede Frage des Kunden ist im Text beantwortet oder ans Telefon verwiesen.' });
+      if (anh.length) bst.push({ schluessel: 'anhaenge_geprueft', text: 'Ich habe die Anhänge geöffnet und geprüft: richtiger Kunde, richtiges Fahrzeug, Zahlen passen zur Mail.' });
+      if (regel.length || weich.length) bst.push({ schluessel: 'hinweise_gelesen', text: 'Hinweise gelesen' });
+      if (v.nr === 'N11a') bst.push({ schluessel: 'vor_ort_geklaert', text: 'Steht das Fahrzeug vor Ort? Ich habe es geklärt.' });
+      var an = ctx.schalter === 'probe' ? 'test@beispiel.example' : z.email, ar = anrede(z) || 'Guten Tag', bild = erst && l.fahrzeug.bild ? bildUrl('#E3E9F2', 'Demo-Fahrzeugbild') : null;
+      var html = '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1A2333;margin:16px}img{max-width:100%;height:auto}</style></head><body>'
+        + '<p>' + esc(ar) + ',</p>' + koerper.split(/\n{2,}/).map(function (p) { return '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>'; }).join('')
+        + '<p>Viele Grüße<br>' + esc(ctx.vorname) + '<br>Autohaus Stieber (Demo)</p>'
+        + (bild ? '<p><img alt="Fahrzeugbild aus der Fahrzeugseite" src="' + bild + '"></p>' : '')
+        + (erst ? '<p style="font-size:13px;color:#4A5F78">Hinweis zum Datenschutz (Demo-Text, der echte Satz kommt vom Server).</p>' : '') + '</body></html>';
+      var anhaenge = (bild ? [{ name: 'Fahrzeugbild.jpg', bytes: 180000, art: 'fahrzeugbild', typ: 'image/jpeg' }] : [])
+        .concat(erst && zs.kundentyp === 'privat' ? [{ name: 'EU-Mitteilung.png', bytes: 90000, art: 'eu', typ: 'image/png' }] : [])
+        .concat(anh.map(function (a, i) { return { name: String(a.name || 'Anhang'), bytes: groessen[i], art: 'eigen', typ: /\.pdf$/i.test(a.name) ? 'application/pdf' : 'image/jpeg', angebot: a.angebot === true }; }));
+      var hash = pw(JSON.stringify([v.nr, v.fassung, koerper, fe, anh.map(function (a, i) { return [a.name, groessen[i], a.angebot === true]; }), zs.anrede, zs.kundentyp, herkunft]));
+      var naechster = v.gruppe === 'B' || v.gruppe === 'A' ? plus(v.gruppe === 'A' ? 3 : 7) : v.gruppe === 'C' ? plus(5) : v.gruppe === 'D' ? (z.termin_am || '').slice(0, 10) : plus(3);
+      return {
+        von: 'anfragen@beispiel.example (Demo)', an: an, betreff: (ctx.schalter === 'probe' ? '[PROBE] ' : '') + 'Ihre Anfrage zum ' + ([z.hersteller, z.modell].filter(Boolean).join(' ') || 'Fahrzeug') + ' (Demo)',
+        html: html, text: koerper, anhaenge: anhaenge, bilder: { fahrzeugbild: bild, eumitteilung: null },
+        groesse_bytes: 30000 + anhaenge.reduce(function (s, a) { return s + a.bytes * 4 / 3; }, 0), groesse_max: 3.5 * 1024 * 1024,
+        pflichtteile: pf, gesperrt: sperr.length > 0, sperrgruende: sperr, hinweise: l.hinweise.concat(weich), regel_hinweise: regel, bestaetigungen: bst,
+        vorschau_hash: hash, probe: ctx.schalter === 'probe', vorlage: { nr: v.nr, fassung: v.fassung, gruppe: v.gruppe, titel: v.titel }, herkunft: herkunft,
+        text_kunde: koerper, anrede: ar + ',', gruss: 'Viele Grüße', braucht: braucht(v, l), tage: [fe.tag1 || l.tage_vorschlag[0], fe.tag2 || l.tage_vorschlag[1]],
+        kontrollfassung: null, naechster_kontakt: naechster, signatur_vorname_fehlt: false, stand: z.geaendert
+      };
+    }
+    function wa(z) {
+      var l = lage(z), v = vorlage(l), zs = z.zusatz || {}, fe = b.felder || {}, erst = l.erstantwort && v.gruppe === 'A';
+      var voll = (anrede(z) || 'Hallo') + ',\n\n' + text(v, z, fe, l) + '\n\nViele Grüße\n' + ctx.vorname;
+      var t = typeof b.text === 'string' && b.text.trim() ? b.text.replace(/\r\n/g, '\n') : voll, herkunft = t !== voll ? 'geaendert' : 'vorlage';
+      var erlaubt = v.erlaubt && v.kanaele.indexOf('whatsapp') >= 0, grund = !v.erlaubt ? v.grund : (erlaubt ? '' : l.kanal_gruende.whatsapp);
+      var regel = herkunft !== 'vorlage' && /rabatt|nachlass|reserv/i.test(t) ? ['Der Text spricht von Rabatt, Nachlass oder Reservieren. Bitte prüfen (nur der Chef entscheidet).'] : [];
+      var ds = erst ? 'Hinweis zum Datenschutz (Demo-Text): Ihre Angaben nutzen wir nur für Ihre Anfrage.' : null, eu = erst && zs.kundentyp === 'privat' ? 'EU-Mitteilung in Kurzform (Demo-Text).' : null;
+      return { text: t, nummer: ctx.waNr(z.telefon), datenschutz_text: ds, eu_kurzform: eu, erlaubt: erlaubt, grund: grund, vorschau_hash: pw(JSON.stringify([v.nr, t, fe])),
+        regel_hinweise: regel, hinweise: [], hinweise_gelesen_noetig: regel.length > 0, herkunft: herkunft, nachrichten: 1 + (ds ? 1 : 0) + (eu ? 1 : 0), stand: z.geaendert,
+        probe: ctx.schalter === 'probe', _v: v, _naechster: v.gruppe === 'B' ? plus(7) : plus(3) };
+    }
+    function eingetragen(z, kanalText, v, naechster) {
+      eintrag(z, ctx.kuerzel + ': geschrieben, wartet auf Antwort', ['Kanal: ' + kanalText, 'Vorlage ' + v.nr + (v.fassung ? ' ' + v.fassung : '') + ' (Demo)', 'Nächster Kontakt: ' + de(naechster)]);
+      if (/^\s*1/.test(String(z.status || ''))) z.status = '2 Kontakt';
+      z.letzter_kontakt = heute; z.letzter_kontakt_zeit = '12:00'; z.naechster_schritt = 'Wartet auf Kunde'; z.wiedervorlage = naechster;
+      if (v.gruppe === 'A' || v.gruppe === 'B') { z.nachfass_anzahl = (Number(z.nachfass_anzahl) || 0) + 1; if (!z.nachfass_beginn) z.nachfass_beginn = heute; }
+    }
+
+    switch (aktion) {
+      case 'status': {
+        var nutzbar = ctx.schalter === 'an' || (ctx.schalter === 'probe' && ctx.admin);
+        return { schalter: ctx.schalter, nutzbar: nutzbar, grund: nutzbar ? '' : (ctx.schalter === 'aus' ? 'Der Schalter ist aus.' : 'Probebetrieb: Senden darf nur Oli.'),
+          probe_testadresse: ctx.admin ? 'test@beispiel.example' : undefined, signatur_vorname_fehlt: false, schreiben: true,
+          limits: { nutzer_heute: 0, nutzer_max: 30, gesamt_heute: 0, gesamt_max: 100, anfrage_max: 3 }, anhang: { max_anzahl: 3, max_bytes: 1048576 } };
+      }
+      case 'lage': return lage(z);
+      case 'vorschau': { var vv = mail(z); Z.hash[z.id] = vv.vorschau_hash; return vv; }
+      case 'senden': {
+        if (Z.gesendet[b.schluessel]) return Object.assign({}, Z.gesendet[b.schluessel], { wiederholt: true });
+        var x = mail(z);
+        if (x.vorschau_hash !== b.vorschau_hash) fehler('Seit der Vorschau hat sich etwas geändert. Bitte die Vorschau neu ansehen.', 409, 'vorschau_veraltet');
+        if (x.gesperrt) fehler('Senden gesperrt: ' + x.sperrgruende.join('; '), 422, 'gesperrt', { sperrgruende: x.sperrgruende });
+        var fehlt = x.bestaetigungen.filter(function (q) { return !(b.bestaetigt || {})[q.schluessel]; });
+        if (fehlt.length) { var ft = fehlt.map(function (q) { return q.schluessel === 'anhaenge_geprueft' ? 'Bitte die Anhänge prüfen und den Haken setzen.' : 'Bitte bestätigen: ' + q.text; }); fehler('Senden gesperrt: ' + ft.join('; '), 422, 'gesperrt', { sperrgruende: ft }); }
+        Z.nr = (Z.nr || 0) + 1;
+        var vid = 'demo-versand-' + Z.nr;
+        if (/demo-unklar/i.test(x.text_kunde)) {   // Demo-Fall „unklar“: Stand prüfen meldet danach „bestätigt“
+          Z.gesendet[b.schluessel] = { gesendet: true, versand_id: vid, status: 'bestaetigt', verlauf: 'nachtrag_noetig', an: x.an };
+          return { gesendet: false, versand_id: vid, status: 'unklar', verlauf: 'offen', text: 'Ob die Mail raus ist, ist noch unklar. Bitte NICHT noch einmal senden. Die App prüft in ‚Gesendete Elemente‘ und meldet sich.' };
+        }
+        var probeOhne = ctx.schalter === 'probe' && !/^TEST-/i.test(String(z.name || ''));
+        if (!probeOhne) eingetragen(z, 'Mail', x.vorlage, x.naechster_kontakt);
+        var r = { gesendet: true, versand_id: vid, status: 'bestaetigt', verlauf: probeOhne ? 'probe_ohne_eintrag' : 'eingetragen', naechster_kontakt: probeOhne ? '' : x.naechster_kontakt, an: x.an };
+        Z.gesendet[b.schluessel] = r;
+        return Object.assign({}, r, probeOhne ? {} : { lead: zeileOhne(z) });
+      }
+      case 'versand_status': {
+        var g = null; Object.keys(Z.gesendet).forEach(function (k) { if (Z.gesendet[k].versand_id === b.versand_id || k === b.schluessel) g = Z.gesendet[k]; });
+        if (!g) fehler('Diesen Versand gibt es nicht.', 404, 'nicht_gefunden');
+        return { versand_id: g.versand_id, status: g.status, verlauf: g.verlauf, gesendet_am: null, bestaetigt_am: null };
+      }
+      case 'nachtragen': {
+        var gn = null; Object.keys(Z.gesendet).forEach(function (k) { if (Z.gesendet[k].versand_id === b.versand_id || k === b.schluessel) gn = Z.gesendet[k]; });
+        if (gn) gn.verlauf = 'eingetragen';
+        return { verlauf: 'eingetragen' };
+      }
+      case 'whatsapp_text': { var w = wa(z); Z.wa[z.id] = w.vorschau_hash; var aus = Object.assign({}, w); delete aus._v; delete aus._naechster; return aus; }
+      case 'whatsapp_eintragen': {
+        if (Z.gesendet[b.schluessel]) return Object.assign({}, Z.gesendet[b.schluessel], { wiederholt: true });
+        var y = wa(z);
+        if (y.vorschau_hash !== b.vorschau_hash) fehler('Seit dem Öffnen hat sich etwas geändert. Bitte den Text neu laden.', 409, 'vorschau_veraltet');
+        if (!y.erlaubt) fehler('Eintragen gesperrt: ' + y.grund, 422, 'gesperrt', { sperrgruende: [y.grund] });
+        if (y.datenschutz_text && b.beide_gesendet !== true) fehler('Bitte bestätigen: ' + (y.eu_kurzform ? 'Alle Nachrichten gesendet' : 'Beide Nachrichten gesendet') + '.', 422, 'gesperrt', { sperrgruende: ['Bestätigung fehlt'] });
+        if (y.hinweise_gelesen_noetig && !(b.bestaetigt || {}).hinweise_gelesen) fehler('Bitte bestätigen: Hinweise gelesen.', 422, 'gesperrt', { sperrgruende: ['Hinweise gelesen'] });
+        eingetragen(z, 'WhatsApp', y._v, y._naechster);
+        Z.nr = (Z.nr || 0) + 1;
+        var rw = { gesendet: true, versand_id: 'demo-versand-' + Z.nr, status: 'gesendet', verlauf: 'eingetragen', naechster_kontakt: y._naechster };
+        Z.gesendet[b.schluessel] = rw;
+        return rw;
+      }
+      case 'zusatz': {
+        var zs = z.zusatz = z.zusatz || {}, notizen = [];
+        ['anrede', 'kundentyp', 'sprache'].forEach(function (k) { if (b[k] !== undefined) zs[k] = String(b[k] || ''); });
+        if (b.whatsapp_zustimmung !== undefined) { if (b.whatsapp_zustimmung === null) zs.whatsapp_zustimmung_am = ''; else { zs.whatsapp_zustimmung_am = heute; notizen.push('WhatsApp-Zustimmung (' + ({ telefon: 'am Telefon', gespraech: 'im Gespräch', schriftlich: 'schriftlich' }[b.whatsapp_zustimmung.art] || '?') + ')'); } }
+        if (b.besuch !== undefined) {
+          if (b.besuch === null) { zs.besuch_am = ''; zs.besuch_art = ''; }
+          else {
+            if (!b.besuch.am || b.besuch.am > heute) fehler('Datum des Besuchs ungültig (nicht in der Zukunft).', 400, 'eingabe');
+            zs.besuch_am = b.besuch.am; zs.besuch_art = b.besuch.art;
+            notizen.push('Besuch: ' + de(b.besuch.am) + ' (' + ({ besuch: 'Besuch', probefahrt: 'Probefahrt', telefon: 'Telefonische Beratung' }[b.besuch.art] || '?') + ')');
+          }
+        }
+        if (b.wiedermelden_am !== undefined) { if (b.wiedermelden_am && b.wiedermelden_am < heute) fehler('Datum für das Wiedermelden ungültig.', 400, 'eingabe'); zs.wiedermelden_am = b.wiedermelden_am || ''; }
+        if (b.mail_unzustellbar_ok === true) zs.mail_unzustellbar = false;
+        if (notizen.length) eintrag(z, 'System: Notiz von ' + ctx.kuerzel, notizen);
+        return { zusatz: Object.assign({}, zs), verlauf: notizen.length ? 'eingetragen' : 'entfaellt' };
+      }
+      case 'sperre_setzen': {
+        var KT = { alle: 'kein Kontakt mehr (alle Kanäle)', mail: 'keine Mails', whatsapp: 'keine WhatsApp', telefon: 'keine Anrufe' };
+        if (!KT[b.kanal]) fehler('Kanal ungültig (alle, mail, whatsapp, telefon).', 400, 'eingabe');
+        if (['kunde_muendlich', 'kunde_mündlich', 'kunde_schriftlich', 'sonstiges'].indexOf(b.grund) < 0) fehler('Grund ungültig (kunde_mündlich, kunde_schriftlich, sonstiges).', 400, 'eingabe');
+        Z.sperreNr = (Z.sperreNr || 70) + 1;
+        var alt = z.sperre && !z.sperre.neue_anfrage ? z.sperre.kanaele : [];
+        z.sperre = { kanaele: b.kanal === 'alle' ? ['alle'] : alt.concat([b.kanal]).filter(function (k, i, a) { return a.indexOf(k) === i; }), seit: heute, vorlaeufig: false, neue_anfrage: false, id: Z.sperreNr };
+        eintrag(z, 'System: Widerspruch – ' + KT[b.kanal], []);
+        return { sperre: { id: Z.sperreNr, kanal: b.kanal, status: 'aktiv', seit: new Date().toISOString() }, abschluss: 'eingetragen' };
+      }
+      case 'widerspruch_entscheiden': {
+        if (b.wahl !== 'widerspruch' && b.wahl !== 'kein_widerspruch') fehler('Bitte wählen: Widerspruch oder kein Widerspruch.', 400, 'eingabe');
+        Z.entschieden = Z.entschieden || {};
+        var sid = b.sperre_id ? Number(b.sperre_id) : null;
+        if (sid && Z.entschieden[sid]) {   // Wiederholung mit sperre_id (N3): nichts doppelt
+          if (Z.entschieden[sid].wahl === b.wahl) return { sperre: { id: sid, kanal: 'alle', status: Z.entschieden[sid].status }, wahl: b.wahl, schon: true, verlauf: 'schon' };
+          fehler(Z.entschieden[sid].status === 'aktiv' ? 'Die Sperre ist schon endgültig. Aufheben kann sie nur Oli.' : 'Über diese Sperre wurde schon entschieden.', 409, Z.entschieden[sid].status === 'aktiv' ? 'endgueltig' : 'konflikt');
+        }
+        var zl = b.lead ? ctx.lead(String(b.lead)) : null, s = zl && zl.sperre && zl.sperre.vorlaeufig ? zl.sperre : null;
+        if (!s) fehler('Zu dieser Anfrage bzw. Person gibt es keine offene vorläufige Sperre (mehr).', 404, 'nicht_gefunden');
+        var id = s.id || 77, st = b.wahl === 'widerspruch' ? 'aktiv' : 'aufgehoben';
+        if (b.wahl === 'widerspruch') s.vorlaeufig = false; else zl.sperre = null;
+        eintrag(zl, 'System: ' + (b.wahl === 'widerspruch' ? 'Widerspruch bestätigt von ' : 'Kein Widerspruch (entschieden von ') + ctx.kuerzel + (b.wahl === 'widerspruch' ? '' : ')'), []);
+        Z.entschieden[id] = { wahl: b.wahl, status: st };
+        return { sperre: { id: id, kanal: 'alle', status: st }, wahl: b.wahl, verlauf: 'eingetragen' };
+      }
+      case 'sperre_bestaetigen': return { sperre: { id: Number(b.sperre_id), kanal: 'alle', status: 'aktiv' } };
+      case 'sperre_aufheben': if (!ctx.admin) fehler('Eine Sperre aufheben darf nur Oli.', 403, 'rolle'); return { sperre: { id: Number(b.sperre_id), kanal: 'alle', status: 'aufgehoben' } };
+      case 'sperren_liste': if (!ctx.admin) fehler('Die Sperrliste sieht nur Oli.', 403, 'rolle'); return { sperren: [] };
+      case 'antworten_pruefen': return { anzahl: Z.antworten.length, antworten: Z.antworten.map(function (a) { return Object.assign({}, a); }) };
+      case 'antwort_verwerfen':
+      case 'antwort_zuordnen': {
+        var aid = Number(b.antwort_id), a0 = Z.antworten.filter(function (a) { return a.antwort_id === aid; })[0];
+        if (!a0) fehler('Diese Antwort gibt es nicht (mehr).', 404, 'nicht_gefunden');
+        if (aktion === 'antwort_zuordnen') {
+          var ziel = ctx.lead(String(b.id || a0.kandidat || ''));
+          if (!ziel) fehler('Diese Anfrage gibt es nicht.', 404, 'nicht_gefunden');
+          eintrag(ziel, 'System: Kunde hat per Mail geantwortet (Antwort liegt im Postfach anfragen@)', ['Antwort des Kunden: "(Demo) Vielen Dank, ich melde mich nächste Woche."']);
+        }
+        Z.antworten = Z.antworten.filter(function (a) { return a.antwort_id !== aid; });
+        return aktion === 'antwort_zuordnen' ? { zugeordnet: true, id: String(b.id || a0.kandidat) } : { verworfen: true };
+      }
+      default: fehler('Unbekannte Aktion.', 400, 'eingabe');
+    }
+  }
+  /* ==== C9 rein (Ende) ==== */
+
+  /* ====================================================================
+     Paket C9: „Nachricht an den Kunden“ über lead_senden (VERTRAG-C Abschnitte 2, 5, 9). Nur wenn „status“ antwortet und der Schalter nicht
+     „aus“ ist; sonst bleibt der heutige Dialog „Nachfass-Entwurf“ (mailto/wa.me). Fremdtext nur per textContent; die Mail-Vorschau kommt fertig
+     vom Server (dort maskiert) und steht in einem iframe mit sandbox ohne Skripte. Eigene Anhänge nur im Speicher (5.11), nichts wird abgelegt.
+     ==================================================================== */
+  var SENDEN_STATUS_MS = 5 * 60 * 1000;
+  /** Edge Function lead_senden. Im Demo-Modus ohne Netz (demoSenden). */
+  async function sendenApi(aktion, body) {
+    if (EG.demo) return demoSenden(aktion, body || {});
+    var r = await EG.sb.functions.invoke('lead_senden', { body: Object.assign({ aktion: aktion }, body || {}) });
+    if (r.error) throw await sendenFehlerLesen(r.error);
+    return r.data || {};
+  }
+  /** Status (Schalter, nutzbar, Grenzen) – 5 Minuten gemerkt, ohne Antwort 1 Minute. null = Function fehlt oder antwortet nicht. */
+  function sendenStatusHolen(frisch) {
+    var jetzt = Date.now();
+    if (!frisch && S.sendenSt && jetzt - S.sendenSt.t < (S.sendenSt.v ? SENDEN_STATUS_MS : 60 * 1000)) return Promise.resolve(S.sendenSt.v);
+    return sendenApi('status', {}).then(function (v) { S.sendenSt = { t: Date.now(), v: v }; return v; },
+      function () { S.sendenSt = { t: Date.now(), v: null }; return null; });
+  }
+  function sendenAn() { return !!(S.sendenSt && c9SendenVerfuegbar(S.sendenSt.v)); }
+  /** E-am: lead_senden antwortet (auch Schalter „aus“) – Sperr-Knopf, Besuchsfeld, „Antworten zum Prüfen“. Nur „Nachricht schreiben“ hängt an sendenAn(). */
+  function sendenDa() { return !!(S.sendenSt && c9SendenDa(S.sendenSt.v)); }
+  /** Nach dem Laden der Liste: Status holen (Knopf „Nachricht schreiben“ ↔ „Nachfass-Entwurf“) und „Antworten zum Prüfen“ nachladen, ohne zu warten. */
+  function sendenNachLaden() {
+    var vorher = sendenAn() + '|' + sendenDa();
+    sendenStatusHolen().then(function () {
+      if (sendenAn() + '|' + sendenDa() !== vorher && S.box) fuelleZeilen();
+      antwortenLaden();
+    });
+  }
+  /** Fehlerkasten (role="alert"); Schrift dunkel statt rot (CI: Rot nie als Schriftfarbe), roter Rahmen bleibt. */
+  function c9Fehler(text) { var b = EG.banner(text, 'fehler'); b.classList.add('ld-c9-fehler'); b.setAttribute('role', 'alert'); return b; }
+  /** Sperr-, Grund- und Ergebniskasten (role="status"). */
+  function c9Kasten(text, art) { var b = EG.banner(text, art || 'info'); if (art === 'fehler') b.classList.add('ld-c9-fehler'); b.setAttribute('role', 'status'); return b; }
+  /** Paket K im neuen Dialog (ohne_signatur): Mail ohne Anrede ins Textfeld (Anrede, Gruß und Signatur setzt lead_senden); WhatsApp mit dem Gruß der Vorlage. */
+  function kiTexteC9(e, f, opt) {
+    if (e.mail && f.mail && e.mail.text) f.mail.value = c9AnredeWeg(e.mail.text) || f.mail.value;
+    if (e.whatsapp && f.wa && e.whatsapp.text) {
+      var t = String(e.whatsapp.text).replace(/\s+$/, ''), g = opt && opt.waGruss ? opt.waGruss() : '';
+      f.wa.value = g && t.indexOf(g) < 0 ? t + '\n\n' + g : t;
+    }
+  }
+  function c9Liste(t) { return t && t.length ? h('ul', { class: 'ld-n-ul' }, t.map(function (x) { return h('li', { text: x }); })) : null; }
+  function c9Sperrtext(err) { return err && err.sperrgruende && err.sperrgruende.length ? err.sperrgruende : []; }
+  function c9DialogZu(el) { var u = el && el.closest ? el.closest('.dlg-ueber') : null, x = u && u.querySelector('.dlg-x'); if (x) x.click(); }
+  /** Datei (Blob) → Base64 ohne „data:…;base64,“. */
+  function blobB64(blob) {
+    return new Promise(function (ok, nein) {
+      var fr = new FileReader();
+      fr.onload = function () { var s = String(fr.result || ''); ok(s.slice(s.indexOf(',') + 1)); };
+      fr.onerror = function () { nein(new Error('Die Datei konnte nicht gelesen werden.')); };
+      fr.readAsDataURL(blob);
+    });
+  }
+  /** 5.11: Bild im Browser verkleinern (längste Kante 1600 px, JPEG 0,8 über canvas – ohne EXIF/Ortsdaten). Wirft bei unlesbaren Bildern (z. B. HEIC). */
+  async function bildVerkleinern(file) {
+    var bmp = null, url = null;
+    try {
+      try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+      catch (e) {
+        url = URL.createObjectURL(file);
+        bmp = await new Promise(function (ok, nein) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = function () { nein(new Error('unlesbar')); }; i.src = url; });
+      }
+      var w = bmp.width || bmp.naturalWidth, hh = bmp.height || bmp.naturalHeight;
+      if (!w || !hh) throw new Error('unlesbar');
+      var m = c9BildMass(w, hh, C9_BILD_MAX), c = document.createElement('canvas');
+      c.width = m.w; c.height = m.h;
+      var ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, m.w, m.h); ctx.drawImage(bmp, 0, 0, m.w, m.h);
+      var blob = await new Promise(function (ok) { c.toBlob(ok, 'image/jpeg', C9_JPEG_Q); });
+      if (!blob) throw new Error('unlesbar');
+      return blob;
+    } finally {
+      if (bmp && bmp.close) bmp.close();
+      if (url) URL.revokeObjectURL(url);
+    }
+  }
+
+  /** Karte „Nachricht schreiben“. */
+  function dlgNachricht(z) {
+    var box = h('div', { class: 'ld-n' }, h('p', { class: 'muted', role: 'status', 'aria-live': 'polite', text: 'Fahrzeugstand wird geprüft …' }));
+    var D = { box: box, anhaenge: [] };
+    EG.dialog({ titel: 'Nachricht an den Kunden', inhalt: box, breit: true, keinFokus: true, knoepfe: [{ text: 'Schließen', art: 'ghost', wert: null }] })
+      .then(function () { D.zu = true; D.anhaenge.forEach(function (a) { if (a.url) URL.revokeObjectURL(a.url); }); D.anhaenge = []; });
+    nachrichtLaden(D, z).catch(function (err) { if (!D.zu) box.replaceChildren(c9Fehler(err.message || String(err))); });
+  }
+  async function nachrichtLaden(D, z) {
+    var st = await sendenStatusHolen(true);
+    if (!c9SendenVerfuegbar(st)) { entwurfLaden(D.box, z); return; }   // Function fehlt, antwortet nicht oder Schalter aus: der heutige Dialog
+    var lage;
+    try { lage = await sendenApi('lage', { id: String(z.id) }); }
+    catch (err) {
+      if (D.zu) return;
+      D.box.replaceChildren(c9Fehler(err.message),
+        h('button', { type: 'button', class: 'btn btn-ghost btn-block', text: 'Stattdessen Nachfass-Entwurf (wie bisher)', onclick: function () { entwurfLaden(D.box, z); } }));
+      return;
+    }
+    if (D.zu) return;
+    nachrichtAufbauen(D, z, st, lage);
+  }
+
+  function nachrichtAufbauen(D, z, st, lage) {
+    var zs = lage.zusatz || {};
+    D.st = st; D.lage = lage; D.stand = lage.stand || z.geaendert || ''; D.schluessel = EG.uuid(); D.vorschau = null; D.wa = null;
+    D.vorlageText = ''; D.quelle = 'vorlage'; D.braucht = {}; D.zusatz = { anrede: zs.anrede || '', kundentyp: zs.kundentyp || '' }; D.haken = {};
+    var sec = {};
+    C9_ABSCHNITTE.forEach(function (k) { sec[k] = h('section', { class: 'ld-n-ab ld-n-' + k, 'data-abschnitt': k }); });
+    var probe = !!(lage.probe || st.schalter === 'probe');
+
+    // 1. Sperren und Hinweise
+    var sp = [];
+    if (probe) sp.push(c9Kasten('Probebetrieb: Die Mail geht nicht an den Kunden, sondern an die Testadresse' + (st.probe_testadresse ? ' ' + st.probe_testadresse : '') + '. Nur Oli kann senden.', 'warn'));
+    if (!st.nutzbar && st.grund) sp.push(c9Kasten('Senden gerade nicht möglich: ' + st.grund, 'info'));
+    if (st.signatur_vorname_fehlt) sp.push(c9Kasten('In deinem Konto fehlt der Vorname für die Signatur. Oli muss ihn hinterlegen.', 'warn'));
+    (lage.sperren || []).forEach(function (t) { sp.push(c9Kasten(t, 'fehler')); });
+    var ausl = c9Ausloeser(z);
+    if (ausl && ((lage.sperren || []).length || z.sperre)) sp.push(h('p', { class: 'ld-n-ausl' }, h('b', { text: 'Auslöser: ' }), h('span', { text: '„' + ausl + '“' })));
+    if ((z.sperre && z.sperre.vorlaeufig) || /vorläufig, bitte bestätigen/.test((lage.sperren || []).join(' '))) sp.push(widerspruchBlock(z));
+    if (zs.mail_unzustellbar) sp.push(unzustellbarBlock(z));
+    (lage.hinweise || []).forEach(function (t) { sp.push(c9Kasten(t, 'warn')); });
+    sec.sperren.replaceChildren.apply(sec.sperren, sp);
+
+    // 2. Lage und Vorlage
+    var auswahl = (lage.auswahl || []).filter(function (a) { return a && a.nr; });
+    function schl(a) { return a.nr + '|' + (a.fassung || ''); }
+    var sel = h('select', { id: 'ld-n-vorlage' }, auswahl.map(function (a) {
+      return h('option', { value: schl(a), disabled: !a.erlaubt, text: a.nr + (a.fassung ? ' ' + a.fassung : '') + ' – ' + (a.titel || '') + (a.erlaubt ? '' : ' (nicht möglich: ' + (a.grund || 'passt nicht zur Lage') + ')') });
+    }));
+    var vs = lage.vorschlag && auswahl.filter(function (a) { return a.nr === lage.vorschlag.nr && (a.fassung || '') === (lage.vorschlag.fassung || '') && a.erlaubt; })[0];
+    var ersteFrei = auswahl.filter(function (a) { return a.erlaubt; })[0];
+    sel.value = vs ? schl(vs) : (ersteFrei ? schl(ersteFrei) : '');
+    function gewaehlt() { return auswahl.filter(function (a) { return schl(a) === sel.value && a.erlaubt; })[0] || null; }
+    var lageTeile = [h('p', { class: 'ld-n-lagezeile' }, h('b', { text: 'Lage: ' }), h('span', { text: c9LageText(lage.lage_text) }))];
+    if (vs) lageTeile.push(h('p', { class: 'ld-n-lagezeile' }, h('b', { text: 'Vorschlag: ' }), h('span', { text: vs.nr + (vs.fassung ? ' ' + vs.fassung : '') + ' · ' + (vs.titel || '') })));
+    if (lage.erstantwort && lage.verspaetung === 'ja') {
+      var alt = z.anfrage ? Math.max(1, Math.round((new Date(heuteBerlin()) - new Date(z.anfrage)) / 86400000)) : 0;
+      lageTeile.push(h('p', { class: 'feld-hinweis', text: 'Anfrage ist ' + (alt ? alt + (alt === 1 ? ' Tag' : ' Tage') : 'über 24 Stunden') + ' alt: Der Satz zur Verspätung ist eingesetzt (E32).' }));
+    }
+    if (!ersteFrei && (lage.lage === 'gesperrt' || (lage.sperren || []).length)) {   // R1-3: Widerspruch – nur der Sperrtext, kein Weg drumherum
+      lageTeile.push(c9Kasten('Für diese Anfrage geht gerade keine Nachricht raus. Die Gründe stehen oben.', 'info'));
+    } else if (!ersteFrei) {
+      lageTeile.push(c9Kasten('Für diese Lage gibt es keine freigegebene Vorlage. ' + (c9KanalGesperrt(z, 'telefon') ? 'Für' : 'Bitte anrufen oder für') + ' eine ausführliche Antwort den Nachfass-Entwurf mit Claude nutzen.', 'info'),
+        h('button', { type: 'button', class: 'btn btn-ghost btn-block', text: 'Nachfass-Entwurf (wie bisher) öffnen', onclick: function () { entwurfLaden(D.box, z); } }));
+    } else lageTeile.push(EG.feld('Vorlage', sel, 'Nicht mögliche Vorlagen sind ausgegraut, der Grund steht dahinter.'));
+    sec.lage.replaceChildren.apply(sec.lage, lageTeile);
+
+    // 3. Kanal
+    var kanal = 'mail';
+    var kRadios = { mail: h('input', { type: 'radio', name: 'ld-n-kanal', id: 'ld-n-k-mail', value: 'mail' }), whatsapp: h('input', { type: 'radio', name: 'ld-n-kanal', id: 'ld-n-k-wa', value: 'whatsapp' }) };
+    var kGrund = h('p', { class: 'feld-hinweis', 'aria-live': 'polite' });
+    function kanalFrei(k) { var a = gewaehlt(); return !!a && (a.kanaele || []).indexOf(k) >= 0 && (k === 'mail' ? !!z.email : !!lage.whatsapp_nummer); }
+    function kanalGrund(k) {
+      var g = (lage.kanal_gruende || {})[k];
+      if (g) return g;
+      if (k === 'mail') return z.email ? 'Für diese Vorlage ist Mail nicht frei.' : 'Die Anfrage hat keine Mailadresse.';
+      return lage.whatsapp_nummer ? 'WhatsApp nur, wenn der Kunde dort geschrieben oder zugestimmt hat.' : 'Keine Handynummer in der Anfrage.';
+    }
+    function kanalAktualisieren() {
+      var g = [];
+      ['mail', 'whatsapp'].forEach(function (k) { kRadios[k].disabled = !kanalFrei(k); if (!kanalFrei(k)) g.push((k === 'mail' ? 'Mail' : 'WhatsApp') + ': ' + kanalGrund(k)); });
+      if (!kanalFrei(kanal)) kanal = kanalFrei('mail') ? 'mail' : (kanalFrei('whatsapp') ? 'whatsapp' : 'mail');
+      kRadios.mail.checked = kanal === 'mail'; kRadios.whatsapp.checked = kanal === 'whatsapp';
+      ['mail', 'whatsapp'].forEach(function (k) { var l = kRadios[k].parentNode; if (l && l.classList) { l.classList.toggle('an', kRadios[k].checked); l.classList.toggle('ld-n-kaus', kRadios[k].disabled); } });   // R1-11
+      kGrund.textContent = g.join(' · ');
+    }
+    ['mail', 'whatsapp'].forEach(function (k) { kRadios[k].addEventListener('change', function () { if (kRadios[k].checked) { kanal = k; alleNeu(); } }); });
+    sec.kanal.replaceChildren(h('fieldset', { class: 'ld-n-fs' }, h('legend', { text: 'Kanal' }),
+      h('div', { class: 'ld-radio' }, h('label', { for: 'ld-n-k-mail' }, kRadios.mail, 'Mail'), h('label', { for: 'ld-n-k-wa' }, kRadios.whatsapp, 'WhatsApp')), kGrund));
+
+    // 4. Angaben für diese Nachricht
+    var anr = h('select', { id: 'ld-n-anrede' }, h('option', { value: '', text: 'bitte wählen' }), h('option', { value: 'herr', text: 'Herr' }), h('option', { value: 'frau', text: 'Frau' }), h('option', { value: 'neutral', text: '„Guten Tag,“ (ohne Namen)' }));
+    anr.value = zs.anrede || zs.anrede_vorschlag || '';
+    var typ = h('select', { id: 'ld-n-typ' }, h('option', { value: 'privat', text: 'Privatperson (Verbraucher)' }), h('option', { value: 'firma', text: 'Firma (Gewerbe)' }), h('option', { value: 'haendler', text: 'Händler oder Export' }));
+    typ.value = zs.kundentyp || ((gewaehlt() || {}).nr === 'N17' ? 'haendler' : 'privat');
+    var tv = c9TageVorschlag(lage.tage_vorschlag);   // E-am: Tag 2 = nächster Öffnungstag nach Tag 1, nie dasselbe Datum
+    var tag1 = h('input', { type: 'date', id: 'ld-n-tag1', value: tv[0] || '' }), tag2 = h('input', { type: 'date', id: 'ld-n-tag2', value: tv[1] || '' });
+    var sach = h('textarea', { id: 'ld-n-sach', style: 'min-height:70px' }), keineSach = h('input', { type: 'checkbox', id: 'ld-n-keinesach' });
+    var vorOrt = h('input', { type: 'checkbox', id: 'ld-n-vorort' }), punkt = h('input', { type: 'text', id: 'ld-n-punkt', maxLength: 300, autocomplete: 'off' });
+    var opt = [['zweite_probefahrt', 'zweite Probefahrt'], ['finanzierung', 'Finanzierungsbeispiel'], ['bewertung', 'Bewertung Ihres Fahrzeugs']].map(function (o) { return [o[0], h('input', { type: 'checkbox', id: 'ld-n-o-' + o[0] }), o[1]]; });
+    var tArt = h('select', { id: 'ld-n-tart' }, h('option', { value: '', text: 'bitte wählen' }), ['probefahrt', 'besichtigung', 'beratung', 'abholung', 'auslieferung'].map(function (a) { return h('option', { value: a, text: a.charAt(0).toUpperCase() + a.slice(1) }); }));
+    var online = h('input', { type: 'checkbox', id: 'ld-n-online' }), neuT = h('input', { type: 'datetime-local', id: 'ld-n-neutermin' });
+    var nrFalsch = h('input', { type: 'checkbox', id: 'ld-n-nrfalsch' }), fin = h('input', { type: 'checkbox', id: 'ld-n-fin' }), netto = h('input', { type: 'checkbox', id: 'ld-n-netto' });
+    function chk(inp, text) { return h('label', { class: 'ld-check', for: inp.id }, inp, text); }
+    var A = {
+      anrede: EG.feld('Anrede *', anr, 'Weißt du es nicht, nimm „Guten Tag,“.'), typ: EG.feld('Kunde ist *', typ),
+      tage: h('div', { class: 'zeile2' }, EG.feld('Tag 1 für Anruf oder Termin', tag1), EG.feld('Tag 2', tag2)),
+      sach: h('div', {}, EG.feld('Sachantwort auf die Kundenfragen', sach), chk(keineSach, 'Der Kunde hat keine Sachfrage gestellt')),
+      vorOrt: chk(vorOrt, 'Ich habe geprüft: Das Fahrzeug steht bei uns vor Ort'),
+      punkt: EG.feld('Offener Punkt aus dem Gespräch (geht so an den Kunden)', punkt, 'Leer lassen, wenn es keinen gibt. Interne Notizen gehören nicht hierher.'),
+      opt: h('fieldset', { class: 'ld-n-fs' }, h('legend', { text: 'Optionen (mindestens eine)' }), opt.map(function (o) { return chk(o[1], o[2]); })),
+      tArt: EG.feld('Art des Termins', tArt), online: chk(online, 'Der Termin wurde online über Zeitmechanik gebucht'),
+      neuT: EG.feld('Neuer Termin (Datum und Uhrzeit)', neuT), nrFalsch: chk(nrFalsch, 'Die Telefonnummer ist falsch oder nicht erreichbar'),
+      n17: h('div', {}, chk(fin, 'Kunde fragt nach Fahrgestellnummer oder Papieren'), chk(netto, 'Kunde fragt nach Netto oder Umsatzsteuer'))
+    };
+    sec.angaben.replaceChildren(h('h3', { class: 'ld-n-h', text: 'Angaben für diese Nachricht' }), A.anrede, A.typ, A.tage, A.sach, A.vorOrt, A.punkt, A.opt, A.tArt, A.online, A.neuT, A.nrFalsch, A.n17);
+    function angabenZeigen() {
+      var a = gewaehlt() || {}, nr = a.nr || '', br = D.braucht || {};
+      A.typ.hidden = !(lage.erstantwort && a.gruppe === 'A');
+      A.tage.hidden = !br.tage; A.sach.hidden = !br.sachantwort; A.vorOrt.hidden = !br.vorOrt; A.opt.hidden = !br.optionen;
+      A.punkt.hidden = a.gruppe !== 'C'; A.tArt.hidden = a.gruppe !== 'D'; A.online.hidden = nr !== 'N11a';
+      A.neuT.hidden = !(nr === 'N25' && a.fassung === 'B'); A.nrFalsch.hidden = nr !== 'N1'; A.n17.hidden = nr !== 'N17';
+    }
+    function felder() {
+      var f = { tag1: tag1.value, tag2: tag2.value, sachantwort: sach.value, keine_sachfrage: keineSach.checked, punkt: punkt.value,
+        optionen: opt.filter(function (o) { return o[1].checked; }).map(function (o) { return o[0]; }), vor_ort_geprueft: vorOrt.checked,
+        termin_art: tArt.value, online_gebucht: online.checked, neuer_termin: neuT.value ? neuT.value.slice(0, 16) : '',
+        nummer_falsch: nrFalsch.checked, fin_gefragt: fin.checked, netto_gefragt: netto.checked };
+      return f;
+    }
+    /** Anrede und Kundentyp liegen in crm.lead_zusatz: geänderte Werte vor Vorschau/Text speichern. */
+    async function zusatzSichern() {
+      var b = { id: String(z.id) }, neu = false;
+      if (anr.value && anr.value !== D.zusatz.anrede) { b.anrede = anr.value; neu = true; }
+      if (!A.typ.hidden && typ.value !== D.zusatz.kundentyp) { b.kundentyp = typ.value; neu = true; }
+      if (!neu) return;
+      var r = await sendenApi('zusatz', b);
+      var zz = (r && r.zusatz) || {};
+      D.zusatz.anrede = zz.anrede !== undefined ? zz.anrede : (b.anrede || D.zusatz.anrede);
+      D.zusatz.kundentyp = zz.kundentyp !== undefined ? zz.kundentyp : (b.kundentyp || D.zusatz.kundentyp);
+    }
+
+    // 5. Text an den Kunden
+    var text = h('textarea', { id: 'ld-n-text', style: 'min-height:200px' });
+    var textLauf = h('p', { class: 'feld-hinweis', role: 'status', 'aria-live': 'polite' });
+    var textHinweis = h('p', { class: 'feld-hinweis' });
+    var textFehler = h('div', {});
+    var textFeld = EG.feld('Text an den Kunden', text);
+    sec.text.replaceChildren(textFeld, textHinweis, textLauf, textFehler);
+    text.addEventListener('input', function () { vorschauVerwerfen(); if (kanal === 'whatsapp') waSpaeter(); });
+
+    // 6. Claude (Paket K, unverändert: füllt nur das Textfeld)
+    function kiNeu() {
+      var kiBox = h('div', { id: 'ld-ki' });
+      sec.ki.replaceChildren(kiBox);
+      text.dataset.orig = text.value;
+      kiAnbinden(kiBox, z, { wa: kanal === 'whatsapp' ? text : null, mail: kanal === 'mail' ? text : null, betr: null, links: function () { D.quelle = 'ki'; vorschauVerwerfen(); if (kanal === 'whatsapp') waSpaeter(); } },
+        kanal === 'whatsapp', kanal === 'mail', { ohneSignatur: true, waGruss: function () { return c9WaGruss(D.vorlageText); } });
+    }
+
+    // 7. Eigene Anhänge (nur Mail)
+    var datei = h('input', { type: 'file', id: 'ld-n-datei', accept: 'application/pdf,image/jpeg,image/png', multiple: true });
+    var anhListe = h('ul', { class: 'ld-n-anh' }), anhMeld = h('div', { 'aria-live': 'polite' });
+    datei.addEventListener('change', function () { var f = Array.prototype.slice.call(datei.files || []); datei.value = ''; anhangDazu(f); });
+    var demoAnh = EG.demo ? h('div', { class: 'ld-n-knoepfe' },
+      h('button', { type: 'button', class: 'btn btn-ghost', text: 'Demo: PDF und Bild anhängen', onclick: function () { demoAnhaenge(false).then(anhangDazu); } }),
+      h('button', { type: 'button', class: 'btn btn-ghost', text: 'Demo: zu großen Anhang anhängen', onclick: function () { demoAnhaenge(true).then(anhangDazu); } })) : null;
+    var anhAus = !!(st.anhang && (st.anhang.max_anzahl === 0 || st.anhang.max_bytes === 0));   // R1-9: 0 = ausgeschaltet
+    if (anhAus) sec.anhaenge.replaceChildren(h('h3', { class: 'ld-n-h', text: 'Eigene Anhänge' }), c9Kasten('Eigene Anhänge sind gerade ausgeschaltet.', 'info'));
+    else sec.anhaenge.replaceChildren(h('h3', { class: 'ld-n-h', text: 'Eigene Anhänge (freiwillig)' }),
+      EG.feld('Datei anhängen (PDF, JPEG oder PNG; höchstens ' + ((st.anhang || {}).max_anzahl || 3) + ' Dateien, zusammen ' + c9Groesse((st.anhang || {}).max_bytes || 1048576) + ')', datei,
+        'Dateien werden nicht gespeichert. Nach dem Schließen bitte neu anhängen. Bilder verkleinert die App vorher (ohne Ortsdaten).'),
+      demoAnh, anhListe, anhMeld);
+    async function anhangDazu(dateien) {
+      anhMeld.replaceChildren();
+      var neu = [];
+      for (var i = 0; i < dateien.length; i++) {
+        var f = dateien[i], typT = String(f.type || '').toLowerCase();
+        if (typT === 'application/pdf') { neu.push({ name: String(f.name || 'Anhang.pdf'), typ: typT, bytes: f.size, blob: f, angebot: false }); continue; }
+        if (/^image\//.test(typT)) {
+          try { var bl = await bildVerkleinern(f); neu.push({ name: c9JpgName(f.name), typ: 'image/jpeg', bytes: bl.size, blob: bl, angebot: false }); }
+          catch (e) { anhMeld.replaceChildren(c9Fehler('„' + (f.name || 'Bild') + '“: Dieses Bild kann die App nicht lesen. Bitte als JPEG oder PNG speichern.')); return; }
+          continue;
+        }
+        anhMeld.replaceChildren(c9Fehler('„' + (f.name || 'Datei') + '“: Nur PDF, JPEG oder PNG.')); return;
+      }
+      var fehler = c9AnhangPruefen(D.anhaenge.concat(neu), st.anhang);
+      if (fehler) { anhMeld.replaceChildren(c9Fehler(fehler)); return; }
+      D.anhaenge = D.anhaenge.concat(neu);
+      anhZeichnen(); vorschauVerwerfen();
+      if (neu.length) anhMeld.replaceChildren(c9Kasten(neu.length === 1 ? '1 Datei angehängt.' : neu.length + ' Dateien angehängt.', 'ok'));
+    }
+    function anhZeichnen() {
+      anhListe.replaceChildren.apply(anhListe, D.anhaenge.map(function (a, i) {
+        var ang = h('input', { type: 'checkbox', id: 'ld-n-ang-' + i, checked: !!a.angebot, onchange: function () { a.angebot = ang.checked; vorschauVerwerfen(); } });
+        return h('li', {},
+          h('b', { text: a.name }), h('span', { text: ' · ' + (C9_TYPEN[a.typ] || '?') + ' · ' + c9Groesse(a.bytes) }),
+          h('div', { class: 'ld-n-knoepfe' }, h('label', { class: 'ld-check', for: ang.id }, ang, 'Das ist ein Angebot'),
+            h('button', { type: 'button', class: 'btn btn-ghost', text: 'Entfernen', 'aria-label': 'Entfernen: ' + a.name, onclick: function () {
+              if (a.url) URL.revokeObjectURL(a.url);
+              D.anhaenge.splice(D.anhaenge.indexOf(a), 1); anhZeichnen(); vorschauVerwerfen();
+              anhMeld.replaceChildren(c9Kasten('„' + a.name + '“ entfernt.', 'info')); datei.focus();
+            } })));
+      }));
+    }
+
+    // 8.–11. Vorschau-Knopf, Vorschau, Pflicht-Haken, Senden
+    var vKnopf = h('button', { type: 'button', class: 'btn btn-primary btn-block', text: 'Vorschau ansehen', onclick: function () { vorschauAnsehen(); } });
+    var vLauf = h('p', { class: 'feld-hinweis', role: 'status', 'aria-live': 'polite' });
+    var vFehler = h('div', {});
+    var sKnopf = h('button', { type: 'button', class: 'btn btn-primary btn-block', disabled: true, text: probe ? 'Jetzt an die Testadresse senden' : 'Jetzt senden' });
+    var sGrund = h('p', { class: 'feld-hinweis', 'aria-live': 'polite' });
+    var ergebnis = h('div', { class: 'ld-n-erg', tabindex: '-1', 'aria-live': 'polite' });
+    sKnopf.addEventListener('click', function () { if (kanal === 'whatsapp') waEintragen(); else jetztSenden(); });
+
+    function vorschauVerwerfen() {
+      if (!D.vorschau) return;
+      D.vorschau = null;
+      sec.vorschau.replaceChildren(c9Kasten('Etwas wurde geändert: bitte die Vorschau neu ansehen.', 'info'));
+      sec.haken.replaceChildren(); D.haken = {}; sendenPruefen();
+    }
+    function hakenWerte() { var b = {}; Object.keys(D.haken).forEach(function (k) { b[k] = !!D.haken[k].checked; }); return b; }
+    /** R1-13: Gesendet – Vorlage, Kanal, Text und Anhänge sind fest, nur noch „Fertig“. */
+    function gesendetSperren() {
+      D.gesendet = true;
+      sel.disabled = true; kRadios.mail.disabled = true; kRadios.whatsapp.disabled = true; text.readOnly = true; datei.disabled = true; vKnopf.disabled = true;
+      sec.ki.hidden = true;
+      sendenPruefen();
+    }
+    function sendenPruefen() {
+      var grund = '';
+      if (kanal === 'whatsapp') {
+        if (!D.wa) grund = 'Der WhatsApp-Text wird geladen …';
+        else if (!D.wa.erlaubt) grund = 'Eintragen gesperrt: ' + (D.wa.grund || 'nicht erlaubt');
+        else if (Object.keys(D.haken).some(function (k) { return !D.haken[k].checked; })) grund = 'Erst die Nachrichten senden und die Haken setzen.';
+      } else if (!D.vorschau) grund = 'Erst „Vorschau ansehen“.';
+      else if (D.vorschau.gesperrt) grund = 'Senden gesperrt – siehe Gründe in der Vorschau.';
+      else if (Object.keys(D.haken).some(function (k) { return !D.haken[k].checked; })) grund = 'Erst alle Pflicht-Haken setzen.';
+      if (!st.nutzbar) grund = grund || ('Senden gerade nicht möglich: ' + (st.grund || 'gesperrt'));
+      if (D.unklar) grund = 'Erst „Stand prüfen“ – bitte nicht noch einmal senden.';
+      if (D.gesendet) grund = '';
+      sKnopf.disabled = !!grund || !!D.gesendet || !!D.laeuft || !!D.unklar;
+      sGrund.textContent = grund;
+    }
+    function hakenBauen(liste) {
+      D.haken = {};
+      var els = (liste || []).map(function (q) {
+        var inp = h('input', { type: 'checkbox', id: 'ld-n-h-' + q.schluessel, onchange: sendenPruefen });
+        D.haken[q.schluessel] = inp;
+        return h('label', { class: 'ld-check ld-n-haken', for: inp.id }, inp, q.text);
+      });
+      sec.haken.replaceChildren.apply(sec.haken, els.length ? [h('h3', { class: 'ld-n-h', text: 'Pflicht-Haken' })].concat(els) : []);
+    }
+
+    /** Text der Vorlage laden (Mail: Vorschau ohne Text; WhatsApp: whatsapp_text). Selbst geänderter Text bleibt stehen. */
+    async function textLaden() {
+      var a = gewaehlt();
+      textFehler.replaceChildren();
+      if (!a) { text.value = ''; D.vorlageText = ''; return; }
+      var eigen = text.value !== D.vorlageText && text.value.trim() !== '';
+      textLauf.textContent = kanal === 'mail' ? 'Fahrzeugstand wird geprüft und der Text geladen …' : 'WhatsApp-Text wird geladen …';
+      try {
+        if (kanal === 'whatsapp') { await waLaden(!eigen); return; }
+        await zusatzSichern();
+        var v = await sendenApi('vorschau', { id: String(z.id), stand: D.stand, vorlage: { nr: a.nr, fassung: a.fassung || '' }, kanal: 'mail', felder: felder(), quelle: 'vorlage' });
+        if (D.zu) return;
+        D.braucht = v.braucht || {}; D.stand = v.stand || D.stand;
+        D.vorlageText = v.text_kunde || '';
+        if (!eigen) { text.value = D.vorlageText; D.quelle = 'vorlage'; }
+        else textHinweis.textContent = 'Dein geänderter Text bleibt stehen. Bitte prüfen, ob Tage und Angaben noch passen.';
+        angabenZeigen();
+      } catch (err) {
+        textFehler.replaceChildren(c9Fehler(err.message + (c9Sperrtext(err).length ? ' ' + c9Sperrtext(err).join(' · ') : '')));
+      } finally { textLauf.textContent = ''; }
+    }
+    var textT = null;
+    function textSpaeter() { clearTimeout(textT); textT = setTimeout(function () { if (!D.zu) textLaden(); }, 500); }
+
+    /** Mail: Vorschau vom Server (fertige Mail). */
+    async function mailBody() {
+      var a = gewaehlt();
+      var b = { id: String(z.id), stand: D.stand, vorlage: { nr: a.nr, fassung: a.fassung || '' }, kanal: 'mail', felder: felder(), quelle: D.quelle };
+      if (text.value !== D.vorlageText || D.quelle === 'ki') b.text = text.value;
+      if (D.anhaenge.length) {
+        b.eigene_anhaenge = [];
+        for (var i = 0; i < D.anhaenge.length; i++) b.eigene_anhaenge.push({ name: D.anhaenge[i].name, daten_b64: await blobB64(D.anhaenge[i].blob), angebot: !!D.anhaenge[i].angebot });
+      }
+      b.bestaetigt = hakenWerte();
+      return b;
+    }
+    async function vorschauAnsehen() {
+      if (!gewaehlt() || D.gesendet) return;
+      if (!anr.value) { anr.focus(); vFehler.replaceChildren(c9Fehler('Bitte die Anrede wählen.')); return; }
+      vKnopf.disabled = true; vLauf.textContent = 'Die Vorschau wird gebaut …'; vFehler.replaceChildren(); ergebnis.replaceChildren();
+      try {
+        await zusatzSichern();
+        var v = await sendenApi('vorschau', await mailBody());
+        if (D.zu) return;
+        D.vorschau = v; D.stand = v.stand || D.stand; D.braucht = v.braucht || D.braucht;
+        angabenZeigen(); vorschauZeigen(v);
+      } catch (err) {
+        D.vorschau = null; sec.vorschau.replaceChildren(); sec.haken.replaceChildren(); D.haken = {};
+        vFehler.replaceChildren(c9Fehler(err.message + (c9Sperrtext(err).length ? ' ' + c9Sperrtext(err).join(' · ') : '')));
+        if (err.konflikt) listeNeuHolen(z.id).then(function (s) { if (s) D.stand = s; });
+      } finally { vKnopf.disabled = false; vLauf.textContent = ''; sendenPruefen(); }
+    }
+    function vorschauZeigen(v) {
+      var titel = h('h3', { class: 'ld-n-h', tabindex: '-1', text: 'Vorschau' });
+      var teile = [titel, h('dl', { class: 'kv ld-n-kopf' }, h('dt', { text: 'Von' }), h('dd', { text: v.von || '' }), h('dt', { text: 'An' }), h('dd', { text: v.an || '' }), h('dt', { text: 'Betreff' }), h('dd', { text: v.betreff || '' }))];
+      var rahmen = document.createElement('iframe');
+      rahmen.setAttribute('sandbox', '');   // ohne Skripte, ohne Formulare, eigener Ursprung
+      rahmen.setAttribute('title', 'Vorschau der Mail, so wie der Kunde sie sieht');
+      rahmen.className = 'ld-n-rahmen';
+      rahmen.srcdoc = String(v.html || '');
+      teile.push(rahmen);
+      teile.push(h('p', { class: 'feld-hinweis', text: 'Die Vorschau hat eine feste Höhe und scrollt innen.' + (v.bilder && v.bilder.fahrzeugbild ? ' Das Fahrzeugbild steht weiter unten.' : '') }));   // R1-12
+      var fremd = (v.anhaenge || []).filter(function (a) { return a.art !== 'eigen'; });
+      if (fremd.length) teile.push(h('p', { class: 'feld-hinweis', text: 'Anhänge: ' + fremd.map(function (a) { return a.name + ' (' + c9Groesse(a.bytes) + ')'; }).join(' · ') }));
+      var eigen = (v.anhaenge || []).filter(function (a) { return a.art === 'eigen'; });
+      if (D.anhaenge.length) {
+        teile.push(h('div', { class: 'ld-n-anhkasten', role: 'group', 'aria-labelledby': 'ld-n-anh-t' }, h('h4', { id: 'ld-n-anh-t', text: 'Diese Dateien bekommt der Kunde:' }),
+          h('ul', {}, D.anhaenge.map(function (a, i) {
+            var name = (eigen[i] && eigen[i].name) || a.name;
+            if (!a.url) a.url = URL.createObjectURL(a.blob);
+            return h('li', {}, h('b', { text: name }), h('span', { text: ' · ' + (C9_TYPEN[a.typ] || '?') + ' · ' + c9Groesse(a.bytes) + (a.angebot ? ' · Angebot' : '') }),
+              a.typ === 'application/pdf'
+                ? h('div', {}, h('button', { type: 'button', class: 'btn btn-ghost', text: 'PDF öffnen', 'aria-label': 'PDF öffnen: ' + name, onclick: function () { window.open(a.url, '_blank', 'noopener'); } }))
+                : h('div', {}, h('img', { class: 'ld-n-mini', src: a.url, alt: name })));
+          }))));
+      }
+      teile.push(h('p', { class: 'feld-hinweis', text: 'Größe: ' + c9Groesse(v.groesse_bytes) + ' von höchstens ' + c9Groesse(v.groesse_max) }));
+      var SYM = { ok: '✓', fehlt: '✗', entfaellt: 'entfällt' };
+      if ((v.pflichtteile || []).length) teile.push(h('h4', { text: 'Pflichtteile' }), h('ul', { class: 'ld-n-pflicht' }, v.pflichtteile.map(function (p) {
+        return h('li', { class: 'ld-n-p-' + (p.status || '') }, h('b', { text: (SYM[p.status] || p.status || '') + ' ' }), h('span', { text: (p.teil || '') + (p.grund ? ' – ' + p.grund : '') }));
+      })));
+      if (v.bilder && v.bilder.fahrzeugbild) {
+        teile.push(h('figure', { class: 'ld-n-bild' }, h('img', { src: v.bilder.fahrzeugbild, alt: 'Fahrzeugbild aus der Fahrzeugseite' }),
+          h('figcaption', { text: 'Bitte das Bild ansehen: Aufdruck, Rendering oder andere Farbe? Dann trotzdem senden ist erlaubt (Bildhinweis steht darunter), aber bitte dem Kunden am Telefon sagen.' })));
+      }
+      (v.regel_hinweise || []).concat(v.hinweise || []).forEach(function (t) { teile.push(c9Kasten(t, 'warn')); });
+      if (v.gesperrt) teile.push(c9Kasten([h('strong', { text: 'Senden gesperrt:' }), c9Liste(v.sperrgruende || [])], 'fehler'));
+      if (v.naechster_kontakt !== undefined) teile.push(h('p', { class: 'feld-hinweis', text: 'Nach dem Senden: ' + (v.naechster_kontakt === 'ruhend' ? 'ruhend (kein nächster Kontakt).' : v.naechster_kontakt ? 'nächster Kontakt ' + EG.fmtDatum(v.naechster_kontakt) + '.' : 'kein nächster Kontakt.') }));
+      sec.vorschau.replaceChildren.apply(sec.vorschau, teile);
+      hakenBauen(v.bestaetigungen);
+      sendenPruefen();
+      try { titel.focus(); } catch (e) { /* egal */ }
+    }
+    function ergebnisZeigen(teile) {
+      ergebnis.replaceChildren.apply(ergebnis, teile);
+      try { ergebnis.focus(); } catch (e) { /* egal */ }
+    }
+    function meldungZeigen(r, kanalArt) {
+      var m = c9SendeMeldung(r, EG.fmtDatum, kanalArt), teile = [c9Kasten(m[1], m[0])];
+      if (m[2] === 'nachtragen') teile.push(h('button', { type: 'button', class: 'btn btn-primary', text: 'Jetzt nachtragen', onclick: async function (ev) {
+        var b = ev.currentTarget; b.disabled = true;
+        try { var n = await sendenApi('nachtragen', { versand_id: r.versand_id, schluessel: D.schluessel }); meldungZeigen(Object.assign({}, r, { verlauf: n.verlauf || 'eingetragen', naechster_kontakt: n.naechster_kontakt || r.naechster_kontakt, meldung: n.meldung }), kanalArt); if (n.lead) zeileUebernehmen(n.lead); else laden(true); }
+        catch (err) { b.disabled = false; ergebnisZeigen([c9Kasten(m[1], m[0]), b, c9Fehler(err.message)]); }
+      } }));
+      if (m[2] === 'stand') teile.push(h('button', { type: 'button', class: 'btn btn-primary', text: 'Stand prüfen', onclick: async function (ev) {
+        var b = ev.currentTarget; b.disabled = true;
+        try {
+          var s = await sendenApi('versand_status', { versand_id: r.versand_id, schluessel: D.schluessel });
+          var raus = s.status === 'gesendet' || s.status === 'bestaetigt';
+          meldungZeigen(raus ? Object.assign({}, r, { gesendet: true, status: s.status, verlauf: s.verlauf }) : Object.assign({}, r, { status: s.status === 'fehler' ? 'fehler' : 'unklar', gesendet: false }), kanalArt);
+          if (raus) { D.unklar = false; gesendetSperren(); laden(true); }
+          else if (s.status === 'fehler') { D.unklar = false; D.schluessel = EG.uuid(); sendenPruefen(); }   // sicher nicht gesendet: neuer Versuch mit neuem Schlüssel
+        } catch (err) {
+          if (err.code === 'nicht_gefunden') { D.unklar = false; D.schluessel = EG.uuid(); sendenPruefen(); ergebnisZeigen([c9Kasten('Beim Server ist kein Versand angekommen: Es wurde nichts gesendet. Du kannst erneut senden.', 'info')]); return; }
+          b.disabled = false; ergebnisZeigen([c9Kasten(m[1], m[0]), b, c9Fehler(err.message)]);
+        }
+      } }));
+      if (r && r.gesendet) teile.push(h('button', { type: 'button', class: 'btn btn-ghost', text: 'Fertig', onclick: function (ev) { c9DialogZu(ev.currentTarget); } }));
+      ergebnisZeigen(teile);
+    }
+    async function jetztSenden() {
+      if (!D.vorschau || D.laeuft) return;
+      D.laeuft = true; sKnopf.disabled = true; sKnopf.textContent = 'Wird gesendet …'; ergebnis.replaceChildren();
+      var r = null;
+      try {
+        var b = await mailBody();
+        b.schluessel = D.schluessel; b.vorschau_hash = D.vorschau.vorschau_hash;
+        r = await sendenApi('senden', b);
+      } catch (err) {
+        D.laeuft = false; sKnopf.textContent = probe ? 'Jetzt an die Testadresse senden' : 'Jetzt senden';
+        if (!err.code || err.code === 'server') {   // keine bzw. Serverfehler-Antwort der Function (Zeitüberschreitung, Netz, Absturz): Ausgang unklar – Schlüssel bleibt, gleicher Schlüssel sendet nie doppelt
+          D.unklar = true; sendenPruefen();
+          meldungZeigen({ status: 'unklar', gesendet: false, text: 'Keine Antwort vom Server (' + err.message + '). Ob die Mail raus ist, ist unklar. Bitte NICHT noch einmal senden, sondern „Stand prüfen“.' }, 'mail');
+          return;
+        }
+        D.schluessel = EG.uuid();   // abgelehnt: es wurde nichts gesendet; der nächste Versuch bekommt einen neuen Schlüssel
+        if (err.code === 'vorschau_veraltet' || err.konflikt) vorschauVerwerfen();   // R1-10: nach Konflikt erst neu ansehen
+        if (err.konflikt) listeNeuHolen(z.id).then(function (s) { if (s) D.stand = s; });
+        ergebnisZeigen([c9Fehler(err.message), c9Liste(c9Sperrtext(err).filter(function (t) { return err.message.indexOf(t) < 0; }))]);
+        sendenPruefen();
+        return;
+      }
+      D.laeuft = false; sKnopf.textContent = probe ? 'Jetzt an die Testadresse senden' : 'Jetzt senden';
+      if (r && r.gesendet) { gesendetSperren(); sKnopf.textContent = 'Gesendet'; if (r.lead) zeileUebernehmen(r.lead); else laden(true); }
+      else if (r && (r.status === 'unklar' || r.status === 'laeuft')) D.unklar = true;   // R1-8: auch „läuft“; gleicher Schlüssel bleibt; Senden erst wieder nach „Stand prüfen“
+      meldungZeigen(r, 'mail');
+      sendenPruefen();
+    }
+
+    /** WhatsApp-Weg: Text vom Server (Vorlage oder eigener Text), drei Links, Haken, „Gesendet – eintragen“. */
+    var waT = null;
+    function waSpaeter() { clearTimeout(waT); D.wa = null; waZeigen(); waT = setTimeout(function () { if (!D.zu) waLaden(false); }, 700); }
+    async function waLaden(textUebernehmen) {
+      var a = gewaehlt(); if (!a) return;
+      var b = { id: String(z.id), stand: D.stand, vorlage: { nr: a.nr, fassung: a.fassung || '' }, felder: felder() };
+      if (!textUebernehmen && text.value.trim() !== '' && text.value !== D.vorlageText) b.text = text.value;
+      if (D.nvOk) b.bestaetigt = { nicht_verkauft: true };   // R1-2
+      textLauf.textContent = 'WhatsApp-Text wird geprüft …';
+      try {
+        await zusatzSichern();
+        var r = await sendenApi('whatsapp_text', b);
+        if (D.zu || kanal !== 'whatsapp') return;
+        D.wa = r; D.stand = r.stand || D.stand;
+        if (textUebernehmen) { text.value = r.text || ''; D.vorlageText = r.text || ''; D.quelle = 'vorlage'; }
+        else if (r.herkunft === 'vorlage') D.vorlageText = r.text || D.vorlageText;
+        waZeigen();
+      } catch (err) { D.wa = null; waZeigen(); textFehler.replaceChildren(c9Fehler(err.message)); }
+      finally { textLauf.textContent = ''; }
+    }
+    function waLink(nummer, t, beschriftung, primaer) {
+      var a = h('a', { class: 'btn ' + (primaer ? 'btn-primary' : 'btn-ghost') + ' btn-block', target: '_blank', rel: 'noopener', text: beschriftung });
+      if (nummer && t) a.href = 'https://wa.me/' + encodeURIComponent(nummer) + '?text=' + encodeURIComponent(t);
+      else { a.setAttribute('aria-disabled', 'true'); a.setAttribute('role', 'link'); a.tabIndex = -1; a.classList.add('ld-n-aus'); }
+      return a;
+    }
+    function waZeigen() {
+      if (kanal !== 'whatsapp') return;
+      var r = D.wa, teile = [];
+      if (!r) teile.push(h('p', { class: 'feld-hinweis', text: 'Der Text wird geprüft … die Links erscheinen gleich.' }));
+      else {
+        if (!r.erlaubt) teile.push(c9Kasten('WhatsApp gesperrt: ' + (r.grund || 'nicht erlaubt'), 'fehler'));
+        (r.regel_hinweise || []).concat(r.hinweise || []).forEach(function (t) { teile.push(c9Kasten(t, 'warn')); });
+        var ok = r.erlaubt ? r.nummer : '';
+        teile.push(waLink(ok, text.value, 'In WhatsApp öffnen', true));
+        if (r.datenschutz_text) teile.push(waLink(ok, r.datenschutz_text, '2. Nachricht: Datenschutz-Hinweis'));
+        if (r.eu_kurzform) teile.push(waLink(ok, r.eu_kurzform, '3. Nachricht: EU-Mitteilung'));
+        teile.push(h('p', { class: 'feld-hinweis', text: 'WhatsApp öffnet sich mit dem fertigen Text. Du sendest selbst und tippst danach „Gesendet – eintragen“.' }));
+      }
+      sec.vorschau_knopf.replaceChildren.apply(sec.vorschau_knopf, teile);
+      var hk = c9WaHaken(r);
+      var alt = hakenWerte(); hakenBauen(hk); Object.keys(alt).forEach(function (k) { if (D.haken[k]) D.haken[k].checked = alt[k]; });
+      if (D.haken.nicht_verkauft) {   // R1-2: der Server prüft das Feld; Haken ändert den Text nicht, darum nur neu prüfen lassen
+        D.haken.nicht_verkauft.checked = !!D.nvOk;
+        D.haken.nicht_verkauft.addEventListener('change', function () { D.nvOk = D.haken.nicht_verkauft.checked; waLaden(false); });
+      }
+      sendenPruefen();
+    }
+    async function waEintragen() {
+      if (!D.wa || D.laeuft) return;
+      var a = gewaehlt(), hw = hakenWerte();
+      D.laeuft = true; sKnopf.disabled = true; sKnopf.textContent = 'Wird eingetragen …';
+      var b = { id: String(z.id), stand: D.stand, vorlage: { nr: a.nr, fassung: a.fassung || '' }, felder: felder(), schluessel: D.schluessel, vorschau_hash: D.wa.vorschau_hash,
+        beide_gesendet: !!hw.beide, bestaetigt: { hinweise_gelesen: !!hw.hinweise_gelesen, nicht_verkauft: !!hw.nicht_verkauft } };
+      if (text.value !== D.vorlageText) b.text = text.value;
+      try {
+        var r = await sendenApi('whatsapp_eintragen', b);
+        D.laeuft = false; D.gesendet = !!r.gesendet; sKnopf.textContent = 'Eingetragen';
+        if (D.gesendet) gesendetSperren();
+        if (r.lead) zeileUebernehmen(r.lead); else laden(true);
+        meldungZeigen(r, 'whatsapp');
+      } catch (err) {
+        D.laeuft = false; sKnopf.textContent = 'Gesendet – eintragen';
+        if (err.code) D.schluessel = EG.uuid();
+        if (err.code === 'vorschau_veraltet') waLaden(false);
+        ergebnisZeigen([c9Fehler(err.message)]);
+      }
+      sendenPruefen();
+    }
+
+    /** Kanal oder Vorlage gewechselt: Abschnitte passend umbauen und den Text neu laden. */
+    function alleNeu() {
+      kanalAktualisieren();
+      D.vorschau = null; D.wa = null; D.gesendet = false; D.haken = {}; D.nvOk = false; D.schluessel = EG.uuid();
+      sec.vorschau.replaceChildren(); sec.haken.replaceChildren(); ergebnis.replaceChildren(); textHinweis.textContent = ''; textFehler.replaceChildren();
+      var mail = kanal === 'mail';
+      textHinweis.textContent = mail
+        ? 'Wird automatisch angehängt: Anrede oben, Gruß und Signatur mit deinem Vornamen, bei Erstantworten Datenschutz-Satz, EU-Mitteilung (Privatperson) und Fahrzeugbild mit Link. Bitte das nicht selbst schreiben.'
+        : 'Das ist die ganze WhatsApp-Nachricht. Datenschutz-Hinweis und EU-Mitteilung kommen als eigene Nachrichten.';
+      sec.anhaenge.hidden = !mail;
+      if (mail) sec.vorschau_knopf.replaceChildren(vKnopf, vLauf, vFehler); else sec.vorschau_knopf.replaceChildren();
+      sKnopf.textContent = mail ? (probe ? 'Jetzt an die Testadresse senden' : 'Jetzt senden') : 'Gesendet – eintragen';
+      sec.senden.replaceChildren(sKnopf, sGrund, ergebnis);
+      if (!mail) text.value = text.value === D.vorlageText ? '' : text.value;
+      if (mail && text.value === '') D.vorlageText = '';
+      angabenZeigen();
+      sec.ki.replaceChildren();   // Claude-Bereich erst nach dem Laden des Textes (sonst gilt der Vorlagentext als „selbst geändert“)
+      sendenPruefen();
+      textLaden().then(kiNeu);
+      if (!mail) waZeigen();
+    }
+    sel.addEventListener('change', function () {
+      D.braucht = {}; if (text.value === D.vorlageText) { text.value = ''; D.vorlageText = ''; }
+      if (!D.zusatz.kundentyp) typ.value = (gewaehlt() || {}).nr === 'N17' ? 'haendler' : (typ.value === 'haendler' ? 'privat' : typ.value);   // R1-13
+      alleNeu();
+    });
+    anr.addEventListener('change', function () { vorschauVerwerfen(); textSpaeter(); });
+    typ.addEventListener('change', function () { vorschauVerwerfen(); textSpaeter(); });
+    [tag1, tag2, sach, keineSach, vorOrt, punkt, tArt, online, neuT, nrFalsch, fin, netto].concat(opt.map(function (o) { return o[1]; })).forEach(function (el) {
+      el.addEventListener('change', function () { vorschauVerwerfen(); if (text.value === D.vorlageText) textSpaeter(); else if (kanal === 'whatsapp') waSpaeter(); });
+    });
+
+    D.box.replaceChildren.apply(D.box, C9_ABSCHNITTE.map(function (k) { return sec[k]; }));
+    if (!ersteFrei) {
+      ['kanal', 'angaben', 'text', 'ki', 'anhaenge', 'vorschau_knopf', 'vorschau', 'haken', 'senden'].forEach(function (k) { sec[k].hidden = true; });
+      return;
+    }
+    kanal = kanalFrei('mail') ? 'mail' : (kanalFrei('whatsapp') ? 'whatsapp' : 'mail');
+    alleNeu();
+  }
+
+  /** Widerspruch entscheiden (vorläufige Sperre). N3: beim Wiederholen dieselbe Sperre (sperre_id aus der ersten Antwort) – sonst 404. */
+  async function widerspruchEntscheiden(z, wahl) {
+    var b = { lead: String(z.id), wahl: wahl };
+    if (S.sperreIds[z.id]) b.sperre_id = S.sperreIds[z.id];
+    var r = await sendenApi('widerspruch_entscheiden', b);
+    if (r && r.sperre && r.sperre.id) S.sperreIds[z.id] = r.sperre.id;
+    return r;
+  }
+  function widerspruchBlock(z) {
+    var meld = h('div', { 'aria-live': 'polite' });
+    function knopf(beschr, wahl) {
+      return h('button', { type: 'button', class: 'btn btn-ghost', text: beschr, onclick: async function (ev) {
+        var b = ev.currentTarget; b.disabled = true; meld.replaceChildren();
+        try {
+          var r = await widerspruchEntscheiden(z, wahl);
+          meld.replaceChildren(c9Kasten(wahl === 'widerspruch' ? 'Eingetragen: Widerspruch. Es wird nichts mehr gesendet.' : 'Eingetragen: kein Widerspruch. Die vorläufige Sperre ist aufgehoben. Bitte das Fenster schließen und neu öffnen.', 'ok'));
+          if (r && r.hinweis) meld.appendChild(c9Kasten(r.hinweis, 'warn'));
+          laden(true);
+        } catch (err) { meld.replaceChildren(c9Fehler(err.message)); }
+        finally { b.disabled = false; }
+      } });
+    }
+    return h('div', { class: 'ld-n-wid', role: 'group', 'aria-label': 'Widerspruch entscheiden' },
+      h('p', { text: 'Die App hat in einer Antwort des Kunden einen möglichen Widerspruch erkannt. Bitte entscheiden (zuständiger Verkäufer oder Oli):' }),
+      h('div', { class: 'ld-n-knoepfe' }, knopf('Ja, Widerspruch (kein Kontakt mehr)', 'widerspruch'), knopf('Kein Widerspruch', 'kein_widerspruch')), meld);
+  }
+  function unzustellbarBlock(z) {
+    var meld = h('div', { 'aria-live': 'polite' });
+    return h('div', {}, c9Kasten('An die Mailadresse dieser Anfrage kam zuletzt eine Unzustellbar-Meldung. Bitte die Adresse prüfen (über „Bearbeiten“).', 'warn'),
+      h('button', { type: 'button', class: 'btn btn-ghost', text: 'Adresse ist richtig – wieder an sie senden', onclick: async function (ev) {
+        var b = ev.currentTarget; b.disabled = true;
+        try {
+          await sendenApi('zusatz', { id: String(z.id), mail_unzustellbar_ok: true });
+          if (z.zusatz) z.zusatz.mail_unzustellbar = false;
+          meld.replaceChildren(c9Kasten('Gespeichert. Bitte das Fenster schließen und neu öffnen.', 'ok')); laden(true);
+        } catch (err) { meld.replaceChildren(c9Fehler(err.message)); b.disabled = false; }
+      } }), meld);
+  }
+
+  /** Menüpunkt „Kein Kontakt gewünscht“ (Abschnitt 7): Sperre für einen oder alle Wege. Aufheben darf nur Oli. */
+  function dlgSperre(z) {
+    var kanal = '', grund = '';
+    var meld = h('div', { 'aria-live': 'polite' });
+    function gruppe(name, legende, liste, setzen) {
+      return h('fieldset', { class: 'ld-n-fs' }, h('legend', { text: legende }), liste.map(function (o) {
+        var inp = h('input', { type: 'radio', name: name, id: name + '-' + o[0], value: o[0], onchange: function () { setzen(o[0]); } });
+        return h('label', { class: 'ld-check', for: inp.id }, inp, o[1]);
+      }));
+    }
+    var inhalt = h('div', {},
+      h('p', { style: 'margin:0 0 10px', text: (vollerName(z) || '(ohne Name)') + ': Ab sofort schickt die App auf dem gewählten Weg nichts mehr. Aufheben kann die Sperre nur Oli.' }),
+      gruppe('ld-s-kanal', 'Was möchte der Kunde nicht mehr? *', [['alle', 'Gar keinen Kontakt mehr (alle Wege)'], ['mail', 'Keine Mails'], ['whatsapp', 'Keine WhatsApp'], ['telefon', 'Keine Anrufe']], function (v) { kanal = v; }),
+      gruppe('ld-s-grund', 'Wie hat der Kunde es gesagt? *', [['kunde_muendlich', 'Mündlich (Telefon oder vor Ort)'], ['kunde_schriftlich', 'Schriftlich (Mail, WhatsApp, Brief)'], ['sonstiges', 'Sonstiges']], function (v) { grund = v; }),
+      meld);
+    EG.dialog({ titel: 'Kein Kontakt gewünscht', inhalt: inhalt, knoepfe: [
+      { text: 'Schließen', art: 'ghost', wert: null },
+      { text: 'Sperre eintragen', art: 'primary', wert: 'ok', aktion: async function () {
+        if (!kanal) return 'Bitte wählen, was der Kunde nicht mehr möchte.';
+        if (!grund) return 'Bitte wählen, wie der Kunde es gesagt hat.';
+        meld.replaceChildren();
+        try {
+          var r = await sendenApi('sperre_setzen', { id: String(z.id), kanal: kanal, grund: grund });
+          EG.toast(r && r.abschluss === 'fehler' ? 'Sperre eingetragen, aber die Verlaufszeile fehlt. Bitte Oli Bescheid geben.' : 'Sperre eingetragen', r && r.abschluss === 'fehler' ? 'fehler' : 'ok');
+          laden(false);
+          return true;
+        } catch (err) { meld.replaceChildren(c9Fehler(err.message)); return false; }
+      } }] });
+  }
+
+  /** Kasten „n Antworten zum Prüfen“ oberhalb der Liste (Kundenantworten, die lead_eingang nicht sicher zuordnen konnte, 6.5). */
+  function antwortenLaden() {
+    if (!sendenDa()) { S.antworten = null; antwortenZeichnen(); return; }   // E-am (F-1 = A): auch bei Schalter aus
+    sendenApi('antworten_pruefen', {}).then(function (r) { S.antworten = r && Array.isArray(r.antworten) ? r.antworten : []; antwortenZeichnen(); },
+      function () { S.antworten = null; antwortenZeichnen(); });
+  }
+  function antwortenZeichnen() {
+    var box = S.antwortBox; if (!box) return;
+    var a = S.antworten || [];
+    if (!a.length) { box.replaceChildren(); box.hidden = true; return; }
+    box.hidden = false;
+    var meld = h('div', { 'aria-live': 'polite' });
+    async function tun(aktion, body, knopf) {
+      knopf.disabled = true; meld.replaceChildren();
+      try { await sendenApi(aktion, body); EG.toast(aktion === 'antwort_zuordnen' ? 'Antwort zugeordnet' : 'Antwort verworfen', 'ok'); antwortenLaden(); if (aktion === 'antwort_zuordnen') laden(true); }
+      catch (err) { knopf.disabled = false; meld.replaceChildren(c9Fehler(err.message)); }
+    }
+    var det = h('details', { class: 'ld-antw-det', open: !!S.antwOffen, ontoggle: function () { S.antwOffen = det.open; } },
+      h('summary', { text: a.length + (a.length === 1 ? ' Antwort zum Prüfen' : ' Antworten zum Prüfen') }),
+      h('p', { class: 'feld-hinweis', text: 'Diese Mails konnte die App keiner Anfrage sicher zuordnen. Die Mail selbst liegt im Postfach anfragen@.' }),
+      h('ul', { class: 'ld-antw-liste' }, a.map(function (x, i) {
+        var kand = x.kandidat ? (S.alle || []).filter(function (l) { return l.id === String(x.kandidat); })[0] : null;
+        var nrInp = h('input', { type: 'text', id: 'ld-antw-nr-' + i, inputMode: 'numeric', autocomplete: 'off', maxLength: 12 });
+        var knoepfe = h('div', { class: 'ld-n-knoepfe' });
+        if (x.kandidat) knoepfe.appendChild(h('button', { type: 'button', class: 'btn btn-ghost', text: 'Zu Nr. ' + x.kandidat + ' zuordnen', onclick: function (ev) { tun('antwort_zuordnen', { antwort_id: x.antwort_id, id: String(x.kandidat) }, ev.currentTarget); } }));
+        knoepfe.appendChild(h('button', { type: 'button', class: 'btn btn-ghost', text: 'Verwerfen', onclick: function (ev) { tun('antwort_verwerfen', { antwort_id: x.antwort_id }, ev.currentTarget); } }));
+        return h('li', {},
+          h('div', { text: 'Eingang ' + (x.empfangen ? fmtLokal(x.empfangen) : '?') + ' · ' + c9AntwortGrund(x.grund) + (x.kandidat ? ' · vermutlich Nr. ' + x.kandidat + (kand ? ' (' + (vollerName(kand) || 'ohne Name') + ')' : '') : '') }),
+          knoepfe,
+          h('div', { class: 'ld-antw-andere' }, EG.feld('Andere Anfrage-Nr.', nrInp),
+            h('button', { type: 'button', class: 'btn btn-ghost', text: 'Dieser Nr. zuordnen', onclick: function (ev) {
+              var nr = nrInp.value.trim();
+              if (!/^\d{1,12}$/.test(nr)) { meld.replaceChildren(c9Fehler('Bitte eine Anfrage-Nummer (nur Ziffern) eintragen.')); nrInp.focus(); return; }
+              tun('antwort_zuordnen', { antwort_id: x.antwort_id, id: nr }, ev.currentTarget);
+            } })));
+      })), meld);
+    box.replaceChildren(det);
+  }
+
+  /** „Kontakt erfassen“ (C9): Besuch oder Beratung, WhatsApp-Zustimmung, Wiedermelden. Gespeichert in crm.lead_zusatz über lead_senden „zusatz“. */
+  function kontaktZusatzFelder(heute) {
+    var bDatum = h('input', { type: 'date', id: 'ld-k-besuch', max: heute, value: heute });
+    var bArt = h('select', { id: 'ld-k-besuch-art' }, h('option', { value: '', text: 'kein Besuch, keine Beratung' }), h('option', { value: 'besuch', text: 'Besuch' }),
+      h('option', { value: 'probefahrt', text: 'Probefahrt' }), h('option', { value: 'telefon', text: 'Telefonische Beratung' }));
+    var besuch = h('div', { class: 'zeile2' }, EG.feld('Besuch oder Beratung am', bDatum), EG.feld('Art des Besuchs', bArt));
+    var waJa = h('input', { type: 'checkbox', id: 'ld-k-wa-ja' });
+    var waArt = h('select', { id: 'ld-k-wa-art' }, h('option', { value: 'telefon', text: 'am Telefon' }), h('option', { value: 'gespraech', text: 'im Gespräch vor Ort' }), h('option', { value: 'schriftlich', text: 'schriftlich' }));
+    var wm = h('input', { type: 'date', id: 'ld-k-wiedermelden', min: heute });
+    var el = h('div', { class: 'ld-k-c9' }, besuch,
+      h('label', { class: 'ld-check', for: 'ld-k-wa-ja' }, waJa, 'Kunde hat WhatsApp zugestimmt'), EG.feld('Wie hat der Kunde zugestimmt?', waArt),
+      EG.feld('Kunde möchte, dass ich mich wieder melde am', wm, 'Freiwillig.'));
+    return { el: el, besuch: besuch, bDatum: bDatum, bArt: bArt, waJa: waJa, waArt: waArt, wm: wm };
+  }
+  async function kontaktZusatzSpeichern(z, f, erg) {
+    var b = { id: String(z.id) }, etwas = false;
+    if (erg === 'erreicht' && f.bArt.value && f.bDatum.value) { b.besuch = { am: f.bDatum.value, art: f.bArt.value }; etwas = true; }
+    if (f.waJa.checked) { b.whatsapp_zustimmung = { art: f.waArt.value }; etwas = true; }
+    if (f.wm.value) { b.wiedermelden_am = f.wm.value; etwas = true; }
+    if (!etwas) return;
+    try { await sendenApi('zusatz', b); EG.toast('Zusatzangaben gespeichert', 'ok'); laden(true); }
+    catch (err) { EG.toast('Kontakt gespeichert, aber die Zusatzangaben nicht: ' + err.message, 'fehler'); }
   }
 
   /* ====================================================================
@@ -2601,7 +3873,7 @@
       // verkauft (zählt im Ranking bei „Verkauft“)
       mk(9017, { name: 'Gekauft', vorname: 'Gisela', verkaeufer: 'M1', status: '6 Verkauft', herkunft: 'Showroom', ueber: 'Vor Ort', telefon: '0711 0000017', fahrzeugnr: '900004', anfrage: T(-9), wiedervorlage: T(-2), reaktion_min: 15,
         letzter_kontakt: T(-2), letzter_kontakt_zeit: '16:00', besprochen: 'Kaufvertrag unterschrieben', naechster_schritt: '' })
-    ] };
+    ].concat(demoC9Anfragen(mk, T)) };   // Paket C9: Nr. 9201–9214
   }
   /** Nur Demo: neue Anfrage simulieren, um das Pop-up zu zeigen. */
   /** Nur Demo: eine andere Person ändert die Anfrage – das nächste Speichern mit altem Stand ergibt 409. */
@@ -2710,12 +3982,76 @@
     var satz = st ? st + (/[.!?]$/.test(st) ? '' : '.') : '';
     var mailText = anrede + ',\n\nvielen Dank für Ihre Anfrage zum ' + fz + nrt + '.' + (satz ? ' Dazu kann ich Ihnen sagen: ' + satz : '') + '\n\nAm besten besprechen wir die Einzelheiten kurz am Telefon. Ich habe am Montag oder Dienstag Zeit für Sie. Wann passt es Ihnen?\n\nFreundliche Grüße\n' + EG.nutzerName() + '\nAutohaus Stieber (Demo)';
     var waText = anrede + ',\n\nzu Ihrer Frage zum ' + fz + nrt + ':' + (satz ? ' ' + satz : ' gern am Telefon.') + ' Wann können wir kurz telefonieren?\n\nViele Grüße,\n' + EG.nutzerName() + ', Autohaus Stieber (Demo)';
+    if (b.ohne_signatur) { mailText = mailText.replace(/\n\nFreundliche Grüße\n[\s\S]*$/, ''); waText = waText.replace(/\n\nViele Grüße,\n[\s\S]*$/, ''); }   // Paket C9
     var e = {};
     if (b.kanal !== 'whatsapp') e.mail = { betreff: 'Ihre Anfrage zum ' + fz + nrt, text: mailText };
     if (b.kanal !== 'mail') e.whatsapp = { text: waText };
     var hin = ['Demo: Dieser Text ist erfunden und kommt nicht von Claude.'];
     if (/rabatt|nachlass/i.test(st)) hin.push('Der Entwurf spricht von Rabatt/Nachlass/Verhandlung. Ein Nachlass darf weder zugesagt noch angedeutet werden (nur der Chef entscheidet).');
     return { entwurf: e, hinweise: hin, rueckfragen: st ? [] : ['Soll ich dem Kunden einen konkreten Termin nennen? Sag mir in den Stichworten, welche Tage frei sind.'], modell: 'demo', verbrauch: { eingabe: 0, ausgabe: 0 }, gesendet: false };
+  }
+  /* Paket C9 im Demo-Modus: vierzehn erfundene Fälle für „Nachricht an den Kunden“ (Nr. 9201–9214). Der Fall steht in lead.c9, rein ausgewertet von c9Demo.
+     URL-Schalter: ?c9aus=1 (Schalter aus → heutiger Dialog „Nachfass-Entwurf“), ?c9probe=1 (Probebetrieb, nur Oli; TEST-Anfragen werden eingetragen). */
+  function demoC9Anfragen(mk, T) {
+    var M = function (id, fall, o) {
+      return mk(id, Object.assign({ c9: fall, verkaeufer: 'M1', status: '1 neu', herkunft: 'mobile.de', ueber: 'E-Mail', fahrzeugnr: '900001', anfrage: T(0), wiedervorlage: T(0),
+        zusatz: { anrede: 'herr', kundentyp: 'privat' } }, o));
+    };
+    var V = function (n, kopf, zeilen) { return EG.fmtDatum(T(n)) + ' - ' + kopf + (zeilen || []).map(function (x) { return '\n- ' + x; }).join(''); };
+    return [
+      M(9201, 'erst_bild', { name: 'Sommer', vorname: 'Simon', email: 'simon.sommer@beispiel.example', telefon: '0171 0009201', notiz: V(0, 'Anfrage mobile.de per E-Mail', ['Kunde: "Ist der Wagen noch da? Wann kann ich ihn ansehen?"']) }),
+      M(9202, 'erst_ohne_bild', { name: 'TEST-Winter', vorname: 'Wanda', email: 'wanda.winter@beispiel.example', telefon: '0711 0009202', fahrzeugnr: '900002', zusatz: { anrede: 'frau', kundentyp: '' },
+        notiz: V(0, 'Anfrage AutoScout24 per E-Mail', ['Kunde: "Bitte um Rückmeldung."']) }),
+      M(9203, 'erst_2tage', { name: 'Herbst', vorname: 'Hugo', email: 'hugo.herbst@beispiel.example', anfrage: T(-2), wiedervorlage: T(-1), fahrzeugnr: '900003', zusatz: { anrede: '', anrede_vorschlag: 'herr', kundentyp: '' },
+        notiz: V(-2, 'Anfrage Website per Formular', ['Kunde: "Gibt es eine Finanzierung?"']) }),
+      M(9204, 'aelter5', { name: 'Frühling', vorname: 'Frida', email: 'frida.fruehling@beispiel.example', anfrage: T(-6), wiedervorlage: T(-5), notiz: V(-6, 'Anfrage mobile.de per E-Mail') }),
+      M(9205, 'verkauft', { name: 'Regen', vorname: 'Rolf', email: 'rolf.regen@beispiel.example', fahrzeugnr: '900005', notiz: V(0, 'Anfrage mobile.de per E-Mail', ['Kunde: "Noch verfügbar?"']) }),
+      M(9206, 'unzustellbar', { name: 'Nebel', vorname: 'Nina', email: 'nina.nebel@beispiel.example', anfrage: T(-1), zusatz: { anrede: 'frau', kundentyp: 'privat', mail_unzustellbar: true },
+        notiz: V(0, 'System: Mail an den Kunden nicht zustellbar (Unzustellbar-Meldung im Postfach anfragen@)') + '\n\n' + V(-1, 'Anfrage mobile.de per E-Mail') }),
+      M(9207, 'neue_anfrage', { name: 'Sturm', vorname: 'Sven', email: 'sven.sturm@beispiel.example', telefon: '0172 0009207', sperre: { kanaele: ['alle'], seit: T(-40), vorlaeufig: false, neue_anfrage: true },
+        notiz: V(0, 'Anfrage mobile.de per E-Mail', ['Kunde: "Jetzt interessiert mich doch ein anderes Fahrzeug."']) }),
+      M(9208, 'n13', { name: 'Wolke', vorname: 'Wilma', status: '3 Kontakt', email: 'wilma.wolke@beispiel.example', anfrage: T(-8), nachfass_anzahl: 2, nachfass_beginn: T(-7), letzter_kontakt: T(-4),
+        notiz: V(-4, 'M1: geschrieben, wartet auf Antwort', ['Kanal: Mail']) + '\n\n' + V(-7, 'M1: geschrieben, wartet auf Antwort', ['Kanal: Mail']) + '\n\n' + V(-8, 'Anfrage mobile.de per E-Mail') }),
+      M(9209, 'ruhend', { name: 'Frost', vorname: 'Fabian', status: '4. Kontakt', email: 'fabian.frost@beispiel.example', anfrage: T(-60), nachfass_anzahl: 6, nachfass_beginn: T(-59), wiedervorlage: '',
+        zusatz: { anrede: 'herr', kundentyp: 'privat', wiedermelden_am: T(0) }, notiz: V(-10, 'M1: geschrieben, wartet auf Antwort', ['Kanal: Mail']) + '\n\n' + V(-60, 'Anfrage mobile.de per E-Mail') }),
+      M(9210, 'besuch2', { name: 'Sonne', vorname: 'Sabine', status: '3 Kontakt', email: 'sabine.sonne@beispiel.example', telefon: '0711 0009210', anfrage: T(-5), letzter_kontakt: T(-2),
+        zusatz: { anrede: 'frau', kundentyp: 'privat', besuch_am: T(-2), besuch_art: 'probefahrt' }, notiz: V(-2, 'M1: Kunde erreicht', ['Probefahrt gemacht, überlegt noch']) + '\n\n' + V(-5, 'Anfrage Website per Formular') }),
+      M(9211, 'termin_morgen', { name: 'Blitz', vorname: 'Bernd', status: '5 Termin vereinbart', email: 'bernd.blitz@beispiel.example', anfrage: T(-3), termin_am: T(1) + 'T09:00:00Z', wiedervorlage: T(1),
+        notiz: V(-1, 'M1: Termin vereinbart', ['Probefahrt morgen um 10 Uhr']) + '\n\n' + V(-3, 'Anfrage mobile.de per E-Mail') }),
+      M(9212, 'antwort', { name: 'Hagel', vorname: 'Helga', status: '2 Kontakt', email: 'helga.hagel@beispiel.example', anfrage: T(-5), nachfass_anzahl: 1, nachfass_beginn: T(-4),
+        notiz: V(-1, 'System: Kunde hat per Mail geantwortet (Antwort liegt im Postfach anfragen@)', ['Antwort des Kunden: "Danke, passt mir Donnerstag?"']) + '\n\n'
+          + V(-4, 'M1: geschrieben, wartet auf Antwort', ['Kanal: Mail']) + '\n\n' + V(-5, 'Anfrage mobile.de per E-Mail') }),
+      M(9213, 'widerspruch', { name: 'Donner', vorname: 'Dora', status: '2 Kontakt', email: 'dora.donner@beispiel.example', telefon: '0711 0009213', anfrage: T(-6), nachfass_anzahl: 1,
+        sperre: { kanaele: ['alle'], seit: T(-1), vorlaeufig: true, neue_anfrage: false, id: 77 },
+        notiz: V(-1, 'System: Kunde möchte vermutlich keinen Kontakt mehr – bitte prüfen', ['Auslöser: "Bitte schreiben Sie mir nicht mehr, ich habe schon <b>gekauft</b>."']) + '\n\n'
+          + V(-3, 'M1: geschrieben, wartet auf Antwort', ['Kanal: Mail']) + '\n\n' + V(-6, 'Anfrage mobile.de per E-Mail') }),
+      M(9214, 'erst_whatsapp', { name: 'Tau', vorname: 'Tobias', herkunft: 'AutoScout24', ueber: 'WhatsApp', email: '', telefon: '0176 0009214', fahrzeugnr: '900003',
+        notiz: V(0, 'Anfrage AutoScout24 per WhatsApp', ['Kunde: "Hallo, ist der Qashqai noch da?"']) })
+    ];
+  }
+  var DC9 = null;
+  /** Demo-Server für lead_senden: nur im Speicher, nichts geht raus (c9Demo im reinen Block). */
+  async function demoSenden(aktion, b) {
+    demoStart();
+    await new Promise(function (ok) { setTimeout(ok, aktion === 'status' ? 40 : aktion === 'senden' ? 600 : 150); });
+    if (!DC9) DC9 = { gesendet: {}, hash: {}, wa: {}, entschieden: {}, nr: 0, sperreNr: 70,
+      antworten: [{ antwort_id: 501, empfangen: ymdPlus(heuteBerlin(), -1) + 'T08:15:00Z', grund: 'mehrere_anfragen', kandidat: '9212' },
+        { antwort_id: 502, empfangen: heuteBerlin() + 'T07:40:00Z', grund: 'nicht_gefunden', kandidat: null }] };
+    var q = location.search;
+    return c9Demo(aktion, b, {
+      heute: heuteBerlin(), z: DC9, schalter: /[?&]c9aus=1/.test(q) ? 'aus' : /[?&]c9probe=1/.test(q) ? 'probe' : 'an', admin: EG.istAdmin(),
+      lead: function (id) { return D.leads.filter(function (x) { return x.id === String(id); })[0] || null; },
+      waNr: waMobil, fmt: EG.fmtDatum, stempel: demoStempel, zeile: demoMit, kuerzel: 'M1', vorname: String(EG.nutzerName() || 'Demo').split(/\s+/)[0]
+    });
+  }
+  /** Demo: kleine erfundene Dateien als Anhang (PDF und PNG, oder eine zu große Datei). */
+  async function demoAnhaenge(zuGross) {
+    if (zuGross) return [new File([new Uint8Array(1200 * 1024)], 'Demo-Angebot-gross.pdf', { type: 'application/pdf' })];
+    var pdf = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 144]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF';
+    var c = document.createElement('canvas'); c.width = 2400; c.height = 1600;
+    var x = c.getContext('2d'); x.fillStyle = '#E3E9F2'; x.fillRect(0, 0, 2400, 1600); x.fillStyle = '#1A2333'; x.font = '120px Arial'; x.fillText('Demo-Bild', 800, 840);
+    var png = await new Promise(function (ok) { c.toBlob(ok, 'image/png'); });
+    return [new File([pdf], 'Demo-Angebot.pdf', { type: 'application/pdf' }), new File([png], 'Demo-Foto.png', { type: 'image/png' })];
   }
 /* WUE-LESER-START (erzeugt aus _shared/lead_telefon.ts und _shared/lead_whatsapp.ts, nicht von Hand ändern) */
 var WA_LESER = (function () {
