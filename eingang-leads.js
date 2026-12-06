@@ -1,4 +1,6 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.8, Stand 05.12.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.9, Stand 06.12.2026
+   2.9: Befunde aus der Paket-D-Probe: Termin-Karte zeigt Absagen, Verschieben, erschienen/nicht erschienen sofort (Antwort des Servers,
+   ältere Abrufe von termine_liste überschreiben nichts mehr); nach dem Absagen kommt die Anfrage sofort mit neuem Status und nächstem Kontakt.
    2.8: Paket D „Termine“ (lead_senden termin_*): Termin mit Art und Verkäufer speichern (crm.termin, TerminAm bleibt), „Speichern und bestätigen“ öffnet N11a mit
    Kalenderdatei, Schnellfilter „Termine heute / morgen / Woche“ mit Status bestätigt/erinnert, „Erschienen“ / „Nicht erschienen“ (N8 / N9), Termin ohne Eintrag am
    Folgetag in „Heute dran“, Aufgabe „in Zeitmechanik eintragen“ zum Abhaken, Termin verschieben (N25 B) und absagen (N25 A). Nur mit lead_senden.
@@ -391,11 +393,24 @@
   /** Termine laden (nur mit lead_senden). Fehler: kein Termin-Block, die Liste bleibt wie sie ist. */
   async function termineLaden() {
     if (!sendenDa()) { S.termine = null; return; }
+    // 06.12.2026 (Befund Paket-D-Probe): laufen zwei Abrufe gleichzeitig, gilt nur der zuletzt gestartete. Eine ältere Antwort
+    // darf einen eben abgesagten oder verschobenen Termin nicht wieder auf „geplant“ zurückstellen.
+    var lauf = S.termineLauf = (S.termineLauf || 0) + 1;
     try {
       var r = await sendenApi('termine_liste', {}), nach = {};
+      if (lauf !== S.termineLauf) return;
       (r.termine || []).forEach(function (t) { (nach[String(t.lead_nr)] = nach[String(t.lead_nr)] || []).push(t); });
       S.termine = { nach: nach, alle: r.termine || [], heute: r.heute || heuteBerlin() };
-    } catch (e) { S.termine = null; }
+    } catch (e) { if (lauf !== S.termineLauf) return; S.termine = null; }
+    if (S.box && S.box.isConnected) fuelleZeilen();
+  }
+  /** Antwort des Servers (geänderter Termin) sofort in den Zustand übernehmen, ohne auf termine_liste zu warten. */
+  function terminUebernehmen(t) {
+    if (!t || !t.id || !S.termine) return;
+    S.termineLauf = (S.termineLauf || 0) + 1;   // ein noch laufender älterer Abruf zählt nicht mehr
+    var ersetze = function (x) { return x.id === t.id ? Object.assign({}, x, t) : x; };
+    S.termine.alle = (S.termine.alle || []).map(ersetze);
+    Object.keys(S.termine.nach).forEach(function (k) { S.termine.nach[k] = S.termine.nach[k].map(ersetze); });
     if (S.box && S.box.isConnected) fuelleZeilen();
   }
   function tdDatumText(t) { return fmtLokal(utcZuLokal(t.beginn)); }
@@ -433,6 +448,7 @@
     try {
       var r = await sendenApi('termin_status', { termin_id: t.id, wahl: wahl });
       EG.toast(wahl === 'erschienen' ? 'Eingetragen: erschienen' : 'Eingetragen: nicht erschienen', 'ok');
+      if (r && r.termin) terminUebernehmen(r.termin);
       await termineLaden();
       if (r && r.besuch) laden(true);   // Besuchsfeld hat sich geändert: Liste nachziehen
       if (sendenAn()) dlgNachricht(z, { vorlage: r.vorschlag, fassung: '', terminId: t.id });
@@ -446,12 +462,12 @@
     var inhalt = h('div', {},
       h('p', { style: 'margin:0 0 10px;font-size:15px', text: (vollerName(z) || '(ohne Name)') + ' · ' + (TD_ART[t.art] || 'Termin') + ' ' + tdDatumText(t) }),
       verschieben ? EG.feld('Neuer Termin (Datum und Uhrzeit) *', neu) : h('p', { class: 'feld-hinweis', text: 'Nach dem Absagen kommt keine Erinnerung mehr.' }), meld);
-    var wahl = null;
+    var wahl = null, antwort = null;
     var knoepfe = [
         { text: 'Schließen', art: 'ghost', wert: null },
         { text: 'Nur im System ' + (verschieben ? 'verschieben' : 'absagen'), art: 'ghost', wert: 'still', aktion: async function () {
           if (verschieben && !neu.value) { neu.focus(); return 'Bitte Datum und Uhrzeit des neuen Termins eintragen.'; }
-          try { await sendenApi(verschieben ? 'termin_verschieben' : 'termin_absagen', verschieben ? { termin_id: t.id, termin_am: neu.value.slice(0, 16) } : { termin_id: t.id }); wahl = 'still'; return true; }
+          try { antwort = await sendenApi(verschieben ? 'termin_verschieben' : 'termin_absagen', verschieben ? { termin_id: t.id, termin_am: neu.value.slice(0, 16) } : { termin_id: t.id }); wahl = 'still'; return true; }
           catch (err) { meld.replaceChildren(EG.banner(err.message, 'fehler')); return false; }
         } },
         { text: verschieben ? 'Mail senden (N25 B)' : 'Mail senden (N25 A)', art: 'primary', wert: 'mail', aktion: async function () {
@@ -461,7 +477,13 @@
     ];
     if (!sendenAn()) knoepfe.pop();   // ohne Senden aus der App gibt es nur „im System“
     await EG.dialog({ titel: verschieben ? 'Termin verschieben' : 'Termin absagen', inhalt: inhalt, knoepfe: knoepfe });
-    if (wahl === 'still') { EG.toast(verschieben ? 'Termin verschoben' : 'Termin abgesagt', 'ok'); laden(true); await termineLaden(); }
+    if (wahl === 'still') {
+      EG.toast(verschieben ? 'Termin verschoben' : 'Termin abgesagt', 'ok');
+      // 06.12.2026: Termin und Anfrage sofort aus der Antwort zeigen (Status, nächster Kontakt), danach die Liste im Hintergrund abgleichen
+      if (antwort && antwort.termin) terminUebernehmen(antwort.termin);
+      if (antwort && antwort.lead) zeileUebernehmen(antwort.lead); else laden(true);
+      await termineLaden();
+    }
     else if (wahl === 'mail' && sendenAn()) dlgNachricht(z, { vorlage: 'N25', fassung: verschieben ? 'B' : 'A', terminId: t.id, terminArt: t.art, neuTermin: verschieben ? neu.value.slice(0, 16) : '' });
   }
   /** Aufgabe „in Zeitmechanik eintragen“: Daten zum Kopieren, abgehakt per Klick. */
@@ -2775,12 +2797,20 @@
     }
     function tdFinden(id) { var t = tdListe().filter(function (x) { return x.id === String(b.termin_id || id || ''); })[0]; if (!t) fehler('Diesen Termin gibt es nicht.', 404, 'nicht_gefunden'); return t; }
     function tdAktivDemo(t) { return t.status === 'geplant' || t.status === 'bestaetigt'; }
+    /** Wie der Server seit 06.12.2026: nach einer Absage TerminAm leer, Status 5 -> 2 Kontakt, nächster Kontakt = nächster Öffnungstag (Demo: ohne Sonntag). */
+    function tdAbsageLead(nr, mitWv) {
+      var zl = ctx.lead(nr); if (!zl) return null;
+      zl.termin_am = '';
+      if (/^5/.test(String(zl.status || ''))) zl.status = '2 Kontakt';
+      if (mitWv && !/^[67]/.test(String(zl.status || ''))) { var t = ymdPlus(heute, 1); if (new Date(t + 'T12:00:00Z').getUTCDay() === 0) t = ymdPlus(t, 1); zl.wiedervorlage = t; }
+      return Object.assign({}, zl);
+    }
     function tdNachSenden(felder, v) {
       var tid = felder && felder.termin_id; if (!tid) return;
       var t = tdListe().filter(function (x) { return x.id === String(tid); })[0]; if (!t) return;
       if (v.nr === 'N11a') { t.status = 'bestaetigt'; t.bestaetigt_am = new Date().toISOString(); }
       else if (v.nr === 'N25' && v.fassung === 'B' && felder.neuer_termin) { t.beginn = new Date(felder.neuer_termin + ':00Z').toISOString().replace(/\.\d+Z$/, 'Z'); t.status = 'bestaetigt'; t.bestaetigt_am = new Date().toISOString(); t.erinnert_am = null; t.zm_status = t.zm_status === 'eingetragen' || t.zm_status === 'aendern' ? 'aendern' : 'offen'; }
-      else if (v.nr === 'N25' && v.fassung === 'A') { t.status = 'abgesagt'; t.zm_status = t.zm_status === 'eingetragen' || t.zm_status === 'aendern' ? 'absagen' : 'entfaellt'; }
+      else if (v.nr === 'N25' && v.fassung === 'A') { t.status = 'abgesagt'; t.zm_status = t.zm_status === 'eingetragen' || t.zm_status === 'aendern' ? 'absagen' : 'entfaellt'; tdAbsageLead(t.lead_nr, true); }
     }
     if (mitLead[aktion] && !z) fehler('Diese Anfrage gibt es nicht.', 404, 'nicht_gefunden');
     if (z && b.stand && z.geaendert && b.stand !== z.geaendert && (aktion === 'vorschau' || aktion === 'senden' || aktion === 'whatsapp_eintragen')) fehler('Diese Anfrage wurde inzwischen geändert. Bitte die Liste neu laden.', 409, 'konflikt');
@@ -3057,7 +3087,8 @@
         var ta = tdFinden();
         if (!tdAktivDemo(ta)) fehler('Nur ein geplanter oder bestätigter Termin lässt sich absagen.', 409, 'termin_status');
         ta.status = 'abgesagt'; ta.zm_status = ta.zm_status === 'eingetragen' || ta.zm_status === 'aendern' ? 'absagen' : 'entfaellt';
-        return { termin: Object.assign({}, ta), verlauf: 'eingetragen', vorschlag: 'N25A' };
+        var la = tdAbsageLead(ta.lead_nr, true);
+        return Object.assign({ termin: Object.assign({}, ta), verlauf: 'eingetragen', vorschlag: 'N25A' }, la ? { lead: la } : {});
       }
       case 'termin_zm': {
         var tzm = tdFinden();
@@ -3609,7 +3640,7 @@
         return;
       }
       D.laeuft = false; sKnopf.textContent = probe ? 'Jetzt an die Testadresse senden' : 'Jetzt senden';
-      if (r && r.gesendet) { gesendetSperren(); sKnopf.textContent = 'Gesendet'; if (r.lead) zeileUebernehmen(r.lead); else laden(true); }
+      if (r && r.gesendet) { gesendetSperren(); sKnopf.textContent = 'Gesendet'; if (r.termin) terminUebernehmen(r.termin); if (r.lead) zeileUebernehmen(r.lead); else laden(true); }
       else if (r && (r.status === 'unklar' || r.status === 'laeuft')) D.unklar = true;   // R1-8: auch „läuft“; gleicher Schlüssel bleibt; Senden erst wieder nach „Stand prüfen“
       meldungZeigen(r, 'mail');
       sendenPruefen();
