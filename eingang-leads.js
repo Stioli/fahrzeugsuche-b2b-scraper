@@ -1,4 +1,7 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.9, Stand 06.12.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.10, Stand 10.12.2026
+   2.10: Baustein 1: „Kein Abschluss ohne Grund“ – beim direkten Bearbeiten ist der Grund Pflicht, sobald „7 nicht gekauft“ gewählt ist (Stern, Prüfung vor dem Senden);
+   „sonstige Gründe“ nur über „Kontakt eintragen → Abschließen“. Beim Abschließen neue Pflichtfrage „War der Kunde vor Ort oder hatte er eine Probefahrt?“
+   (nein / Besuch / Probefahrt mit Datum, vorbelegt aus dem Besuchsfeld; „nein“ steht als „Besuch: nein“ im Verlauf). Demo-Modus verhält sich gleich.
    2.9: Befunde aus der Paket-D-Probe: Termin-Karte zeigt Absagen, Verschieben, erschienen/nicht erschienen sofort (Antwort des Servers,
    ältere Abrufe von termine_liste überschreiben nichts mehr); nach dem Absagen kommt die Anfrage sofort mit neuem Status und nächstem Kontakt.
    2.8: Paket D „Termine“ (lead_senden termin_*): Termin mit Art und Verkäufer speichern (crm.termin, TerminAm bleibt), „Speichern und bestätigen“ öffnet N11a mit
@@ -1861,7 +1864,7 @@
       uebernZeile = h('p', { class: 'feld-hinweis', style: 'margin-bottom:14px', text: 'Für dein Konto ist noch kein Kürzel hinterlegt – „übernehmen“ ist deaktiviert.' });
     }
     var meld = h('div', {});
-    var c9f = sendenDa() ? kontaktZusatzFelder(heute) : null;   // Paket C9: Besuch, WhatsApp-Zustimmung, Wiedermelden (mit lead_senden, auch bei Schalter aus – E-am)
+    var c9f = sendenDa() ? kontaktZusatzFelder(heute, z.zusatz) : null;   // Paket C9: Besuch, WhatsApp-Zustimmung, Wiedermelden (mit lead_senden, auch bei Schalter aus – E-am)
 
     function erg() { var c = radioEls.filter(function (r) { return r.checked; })[0]; return c ? c.value : 'erreicht'; }
     function umschalten() {
@@ -1873,7 +1876,7 @@
       if (bestKnopf) bestKnopf.hidden = e !== 'termin' || !sendenAn();
       grundFeld.hidden = e !== 'kein_interesse';
       kanalFeld.hidden = e !== 'geschrieben';
-      if (c9f) c9f.besuch.hidden = e !== 'erreicht';
+      if (c9f) { c9f.besuch.hidden = e !== 'erreicht'; c9f.abschluss.hidden = e !== 'kein_interesse'; }
       notizAktualisieren();
       if (!weiterManuell) weiter.value = weiterVorgabe(e);   // Handeingaben bleiben stehen
       weiterAktualisieren();
@@ -1887,7 +1890,7 @@
 
     var inhalt = h('div', {},
       h('p', { style: 'margin:0 0 10px;font-size:15px', text: (vollerName(z) || '(ohne Name)') + ' · ' + (z.status || 'ohne Status') }),
-      radios, vorschlag, terminZeile, terminExtra, grundFeld, kanalFeld, notizFeld, weiterFeld, wvFeld, uebernZeile, c9f ? c9f.el : null, meld);
+      radios, vorschlag, terminZeile, terminExtra, grundFeld, c9f ? c9f.abschluss : null, kanalFeld, notizFeld, weiterFeld, wvFeld, uebernZeile, c9f ? c9f.el : null, meld);
 
     var prim = null;
     var speichernFn = async function () {
@@ -1900,6 +1903,8 @@
             } else if (e === 'kein_interesse') {
               if (!grundSel.value) { grundSel.focus(); return 'Bitte den Grund wählen.'; }
               if (notizPflicht() && !notiz.value.trim()) { notiz.focus(); return 'Bei „sonstige Gründe“ bitte kurz schreiben, warum.'; }
+              if (c9f && !c9f.aFrage.value) { c9f.aFrage.focus(); return 'Bitte angeben, ob der Kunde vor Ort war.'; }
+              if (c9f && c9f.aFrage.value !== 'nein' && (!c9f.aDatum.value || c9f.aDatum.value > heute)) { c9f.aDatum.focus(); return 'Bitte das Datum des Besuchs eintragen (heute oder früher).'; }
             } else {
               if (!ruhend && !weiter.value.trim()) { weiter.focus(); return 'Bitte eintragen, wie es weiter geht: einen Knopf antippen oder eigenen Text schreiben.'; }
               if (!ruhend && !wvInp.value) { wvInp.focus(); return 'Bitte den nächsten Kontakt eintragen: Datum wählen, Morgen, 2 Tage oder 1 Woche antippen, oder „Ruhend“ wählen.'; }
@@ -1911,7 +1916,7 @@
             var daten = { id: z.id, ergebnis: e, notiz: notiz.value, grund: e === 'kein_interesse' ? grundSel.value : '', uebernehmen: !!(uebern && uebern.checked) };
             if (stand) daten.stand = stand;   // Konfliktschutz
             if (e === 'termin') { daten.schritt = 'Termin'; daten.termin_am = terminAm; daten.wiedervorlage = tDatum.value; }
-            else if (e === 'kein_interesse') { daten.schritt = ''; daten.wiedervorlage = ''; }
+            else if (e === 'kein_interesse') { daten.schritt = ''; daten.wiedervorlage = ''; if (c9f && c9f.aFrage.value === 'nein') daten.besuch_antwort = 'nein'; }   // „Besuch: nein“ kommt in den Verlauf
             else if (ruhend) daten.ruhend = true;   // ohne Datum und ohne „schritt“: das Backend setzt „Ruhend“
             else { daten.schritt = weiter.value.trim(); daten.wiedervorlage = wvInp.value; }
             if (e === 'geschrieben' && kanal) daten.kanal = kanal;
@@ -2385,7 +2390,7 @@
     return r.data || {};
   }
   async function dlgBearbeiten(z) {
-    var auswahl = (S.me && S.me.auswahl) || {}, el = {}, fertig = false, gespeichert = null, prim = null, stand = z.geaendert || '';
+    var auswahl = (S.me && S.me.auswahl) || {}, el = {}, fertig = false, gespeichert = null, prim = null, stand = z.geaendert || '', grundLabel = null;
     var meld = h('div', {});
     var felder = BEARB_FELDER.map(function (d) {
       var wert = bearbWert(z, d), id = 'ld-b-' + d[0];
@@ -2400,8 +2405,20 @@
         el[d[0]] = h('select', { id: id }, h('option', { value: '', text: '–' }), opt.map(function (o) { return h('option', { value: o, text: o }); }));
         el[d[0]].value = wert;
       } else el[d[0]] = h('input', { type: d[0] === 'email' ? 'email' : 'text', id: id, autocomplete: 'off', value: wert, maxLength: d[0] === 'naechster_schritt' ? 255 : null });
-      return EG.feld(d[1], el[d[0]]);
+      var fe = EG.feld(d[1], el[d[0]]);
+      if (d[0] === 'grund') grundLabel = fe.querySelector('label');
+      return fe;
     });
+    // Baustein 1: Ist „7 nicht gekauft“ gewählt, ist der Grund Pflicht (Stern an der Beschriftung, Prüfung vor dem Senden; der Server prüft ebenfalls)
+    function istNichtGekauft() { return /^\s*7/.test(el.status.value); }
+    function grundPflichtAnzeigen() {
+      if (!grundLabel) return;
+      grundLabel.textContent = 'Grund nicht gekauft' + (istNichtGekauft() ? ' *' : '');
+      el.grund.setAttribute('aria-required', istNichtGekauft() ? 'true' : 'false');
+    }
+    el.status.addEventListener('change', grundPflichtAnzeigen);
+    el.grund.addEventListener('change', grundPflichtAnzeigen);
+    grundPflichtAnzeigen();
     var p = EG.dialog({
       titel: 'Anfrage bearbeiten', breit: true, keinFokus: true,
       inhalt: h('div', {}, h('div', { class: 'ld-felder ld-bearb' }, felder), meld),
@@ -2419,6 +2436,8 @@
             });
             if (!Object.keys(aend).length) return true;
             if (aend.name === '') return 'Bitte den Nachnamen eintragen.';
+            // nur prüfen, wenn Status oder Grund geändert werden (wie der Server): ein Altbestand mit leerem Grund bleibt für andere Felder speicherbar
+            if ((aend.status !== undefined || aend.grund !== undefined) && istNichtGekauft() && !el.grund.value.trim()) { el.grund.focus(); return 'Bitte einen Grund wählen – oder über ‚Kontakt eintragen → Abschließen‘.'; }
             var r;
             try { r = await speichereBearbeitung(z.id, aend, stand); }
             catch (err) {
@@ -3866,7 +3885,20 @@
   }
 
   /** „Kontakt erfassen“ (C9): Besuch oder Beratung, WhatsApp-Zustimmung, Wiedermelden. Gespeichert in crm.lead_zusatz über lead_senden „zusatz“. */
-  function kontaktZusatzFelder(heute) {
+  function kontaktZusatzFelder(heute, zusatzAlt) {
+    // Besuchsfrage beim Abschließen (Pflicht): „War der Kunde vor Ort oder hatte er eine Probefahrt?“ nein / Besuch / Probefahrt (+ Datum, Standard heute).
+    // Vorbelegt, wenn schon ein Besuch oder eine Probefahrt eingetragen ist. „nein“ steht nur im Verlauf („Besuch: nein“), nichts in besuch_am.
+    var za = zusatzAlt || {};
+    var vorArt = (za.besuch_am && (za.besuch_art === 'besuch' || za.besuch_art === 'probefahrt')) ? za.besuch_art : '';
+    var aDatum = h('input', { type: 'date', id: 'ld-k-abs-besuch-am', max: heute, value: vorArt ? za.besuch_am : heute });
+    var aFrage = h('select', { id: 'ld-k-abs-besuch', 'aria-required': 'true' }, h('option', { value: '', text: 'bitte wählen' }), h('option', { value: 'nein', text: 'nein' }),
+      h('option', { value: 'besuch', text: 'Besuch' }), h('option', { value: 'probefahrt', text: 'Probefahrt' }));
+    aFrage.value = vorArt;
+    var aDatumFeld = EG.feld('Datum', aDatum);
+    function aAktualisieren() { aDatumFeld.hidden = aFrage.value !== 'besuch' && aFrage.value !== 'probefahrt'; }
+    aFrage.addEventListener('change', aAktualisieren);
+    aAktualisieren();
+    var abschluss = h('div', { class: 'zeile2' }, EG.feld('War der Kunde vor Ort oder hatte er eine Probefahrt? *', aFrage), aDatumFeld);
     var bDatum = h('input', { type: 'date', id: 'ld-k-besuch', max: heute, value: heute });
     var bArt = h('select', { id: 'ld-k-besuch-art' }, h('option', { value: '', text: 'kein Besuch, keine Beratung' }), h('option', { value: 'besuch', text: 'Besuch' }),
       h('option', { value: 'probefahrt', text: 'Probefahrt' }), h('option', { value: 'telefon', text: 'Telefonische Beratung' }));
@@ -3877,11 +3909,16 @@
     var el = h('div', { class: 'ld-k-c9' }, besuch,
       h('label', { class: 'ld-check', for: 'ld-k-wa-ja' }, waJa, 'Kunde hat WhatsApp zugestimmt'), EG.feld('Wie hat der Kunde zugestimmt?', waArt),
       EG.feld('Kunde möchte, dass ich mich wieder melde am', wm, 'Freiwillig.'));
-    return { el: el, besuch: besuch, bDatum: bDatum, bArt: bArt, waJa: waJa, waArt: waArt, wm: wm };
+    return { el: el, besuch: besuch, bDatum: bDatum, bArt: bArt, waJa: waJa, waArt: waArt, wm: wm, abschluss: abschluss, aFrage: aFrage, aDatum: aDatum };
   }
   async function kontaktZusatzSpeichern(z, f, erg) {
     var b = { id: String(z.id) }, etwas = false;
     if (erg === 'erreicht' && f.bArt.value && f.bDatum.value) { b.besuch = { am: f.bDatum.value, art: f.bArt.value }; etwas = true; }
+    if (erg === 'kein_interesse' && (f.aFrage.value === 'besuch' || f.aFrage.value === 'probefahrt') && f.aDatum.value) {
+      var za = z.zusatz || {};
+      // schon so eingetragen: nicht noch einmal speichern (sonst eine doppelte Verlaufszeile)
+      if (!(za.besuch_am === f.aDatum.value && za.besuch_art === f.aFrage.value)) { b.besuch = { am: f.aDatum.value, art: f.aFrage.value }; etwas = true; }
+    }
     if (f.waJa.checked) { b.whatsapp_zustimmung = { art: f.waArt.value }; etwas = true; }
     if (f.wm.value) { b.wiedermelden_am = f.wm.value; etwas = true; }
     if (!etwas) return;
@@ -5014,6 +5051,12 @@ return { lesen: whatsappLesen, WA_MAX: WA_MAX };
       case 'bearbeiten': {
         var bz = finde(b.id), namen = [];
         demoStandPruefen(bz, b.stand);
+        // wie leads_bearbeiten (Baustein 1): kein Abschluss ohne Grund; „sonstige Gründe“ nur über „Kontakt eintragen → Abschließen“
+        if (b.felder.grund !== undefined && b.felder.grund === 'sonstige Gründe' && b.felder.grund !== bz.grund) throw new Error('‚sonstige Gründe‘ bitte über ‚Kontakt eintragen → Abschließen‘ mit kurzer Begründung.');
+        if (b.felder.status !== undefined || b.felder.grund !== undefined) {
+          var bStatus = b.felder.status !== undefined ? b.felder.status : bz.status, bGrund = b.felder.grund !== undefined ? b.felder.grund : bz.grund;
+          if (/^\s*7/.test(String(bStatus || '')) && !String(bGrund || '').trim()) throw new Error('Bitte einen Grund wählen – oder über ‚Kontakt eintragen → Abschließen‘.');
+        }
         Object.keys(b.felder).forEach(function (k) {
           var w = b.felder[k];
           if (k === 'inzahlungnahme' || k === 'finanzierung') w = w === 'ja';   // Ja/Nein kommt als 'ja'/'nein'
@@ -5084,7 +5127,7 @@ return { lesen: whatsappLesen, WA_MAX: WA_MAX };
         z.nachfass_naechster = demoNachfassFeld(z, t);
         z.nicht_erreicht_folge = e === 'nicht_erreicht' ? (z.nicht_erreicht_folge || 0) + 1 : 0;
         if (b.uebernehmen === true) z.verkaeufer = kuerzel;
-        var nb = block(text, [kanalText ? 'Kanal: ' + kanalText : '', terminText, e === 'kein_interesse' ? 'Grund: ' + b.grund : ''].concat(notizText.split(/\r?\n/).map(function (x) { return x.trim(); }),
+        var nb = block(text, [kanalText ? 'Kanal: ' + kanalText : '', terminText, e === 'kein_interesse' ? 'Grund: ' + b.grund : '', e === 'kein_interesse' && b.besuch_antwort === 'nein' ? 'Besuch: nein' : ''].concat(notizText.split(/\r?\n/).map(function (x) { return x.trim(); }),
           [ruhend ? 'Ruhend: kein Nachfassen mehr von uns aus' : (b.schritt ? 'Weiter: ' + b.schritt : ''), e !== 'kein_interesse' && z.wiedervorlage ? 'Nächster Kontakt: ' + EG.fmtDatum(z.wiedervorlage) : '']));
         z.notiz = nb + (z.notiz ? '\n\n' + z.notiz : '');
         z.geaendert = demoStempel();
