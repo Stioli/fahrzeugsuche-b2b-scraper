@@ -46,6 +46,8 @@
   var PH_BY = {}; PH.forEach(function (p, i) { PH_BY[p.key] = p; p.idx = i; });
   var PHASEN_ANZ = PH.filter(function (p) { return p.typ === 'phase'; });   // p01 … p11 (die Reiter-Anzeige)
   var VERKAEUFER = ['OS', 'NP', 'AI'];
+  var SV_ARTEN = [['inland', 'Inland (normal)'], ['us_streitkraefte', 'US-Streitkräfte (steuerfrei, NATO-ZAbk)'], ['export_eu', 'Export EU'], ['export_drittland', 'Export Drittland (außerhalb EU)']];   // Sonderverkauf 12.12.2026
+  var SV_TEXT = {}; SV_ARTEN.forEach(function (a) { SV_TEXT[a[0]] = a[1]; });
   var ANLEGEN_ROLLEN = ['admin', 'verkauf', 'dispo', 'buchhaltung'];   // Buchhaltung seit 10.11.2026 (Oli)
   var BUERO = ['admin', 'dispo', 'buchhaltung'];
   var ROLLENNAME = { admin: 'OS', dispo: 'Dispo', buchhaltung: 'Buchhaltung', verkauf: 'Verkauf', werkstatt: 'Werkstatt' };
@@ -241,11 +243,15 @@
     });
     return z;
   }
+  function txt0(v) { return String(v == null ? '' : v).trim(); }
   function baueKontext(akte, frei, kx) {
     kx = kx || {};
     var k = {
       zahlung: kx.zahlung, sperreAufgehoben: !!(findeFrei(frei, 'sperre_aufgehoben') || findeFrei(frei, 'uebergabe_vor_zahlung')),
-      daten: { 'verkauf.akte.zubehoer': String(akte.zubehoer == null ? '' : akte.zubehoer).trim(), 'verkauf.akte.evb_nr': String(akte.evb_nr == null ? '' : akte.evb_nr).trim() }
+      daten: { 'verkauf.akte.zubehoer': String(akte.zubehoer == null ? '' : akte.zubehoer).trim(), 'verkauf.akte.evb_nr': String(akte.evb_nr == null ? '' : akte.evb_nr).trim(),
+        // Sonderverkauf (12.12.2026): Verkaufsart und Nachweise aus der Akte (Phase 3a)
+        'verkauf.akte.verkaufsart': akte.verkaufsart || 'inland', 'verkauf.akte.us_formular_nr': txt0(akte.us_formular_nr), 'verkauf.akte.ust_idnr_geprueft_am': txt0(akte.ust_idnr_geprueft_am),
+        'verkauf.akte.ausfuhr_mrn': txt0(akte.ausfuhr_mrn), 'verkauf.akte.ausfuhrkennzeichen': txt0(akte.ausfuhrkennzeichen), 'verkauf.akte.steuer_nachweis_am': txt0(akte.steuer_nachweis_am) }
     };
     if (kx.transport) {
       var t = kx.transport;
@@ -304,7 +310,7 @@
         });
       });
       info.ampel = r.ampel;
-      if (ph.typ === 'phase' && terminUeber && idx <= 9 && r.ampel === 'gelb') { info.ampel = 'rot'; info.rotGrund = 'Übergabetermin überschritten'; }
+      if (ph.typ === 'phase' && terminUeber && ph.key !== 'p11' && r.ampel === 'gelb') { info.ampel = 'rot'; info.rotGrund = 'Übergabetermin überschritten'; }
       else if (r.nok > 0) info.rotGrund = r.nok + ' Punkt' + (r.nok === 1 ? '' : 'e') + ' mit NOK';
       info.gruen = info.ampel === 'gruen' || info.ampel === 'grau';
       res.push(info); nach[ph.key] = info;
@@ -664,8 +670,36 @@
       termin: h('input', { type: 'date', id: 'vk-f-termin', value: v.uebergabe_termin || '' }),
       bestell: h('input', { type: 'text', id: 'vk-f-bestell', value: v.bestell_nr || '', placeholder: 'z. B. 2610-12345' }),
       zubehoer: h('textarea', { id: 'vk-f-zubehoer', value: v.zubehoer || '', placeholder: 'z. B. Winterräder, Fußmatten, Anhängerkupplung (leer lassen, wenn es kein Zubehör gibt)', style: 'min-height:64px' }),
-      nachtrag: h('input', { type: 'checkbox', id: 'vk-f-nachtrag' })
+      nachtrag: h('input', { type: 'checkbox', id: 'vk-f-nachtrag' }),
+      // Sonderverkauf (12.12.2026): Verkaufsart und Steuer-/Exportangaben
+      svart: h('select', { id: 'vk-f-svart' }, SV_ARTEN.map(function (a) { return h('option', { value: a[0], text: a[1] }); })),
+      land: h('input', { type: 'text', id: 'vk-f-land', value: v.kaeufer_land || '', placeholder: 'z. B. Frankreich, Schweiz, USA (APO)' }),
+      ustid: h('input', { type: 'text', id: 'vk-f-ustid', value: v.kaeufer_ust_idnr || '', autocapitalize: 'characters', placeholder: 'z. B. FR12345678901' }),
+      ustidAm: h('input', { type: 'date', id: 'vk-f-ustid-am', value: v.ust_idnr_geprueft_am || '' }),
+      usNr: h('input', { type: 'text', id: 'vk-f-usnr', value: v.us_formular_nr || '', placeholder: 'Nr. des NF-2 / AE Form 215-6B' }),
+      usBis: h('input', { type: 'date', id: 'vk-f-usbis', value: v.us_formular_gueltig_bis || '' }),
+      ausfKz: h('input', { type: 'text', id: 'vk-f-ausfkz', value: v.ausfuhrkennzeichen || '', autocapitalize: 'characters' }),
+      mrn: h('input', { type: 'text', id: 'vk-f-mrn', value: v.ausfuhr_mrn || '', autocapitalize: 'characters', placeholder: '18 Zeichen, z. B. 26DE…' }),
+      nachweisAm: h('input', { type: 'date', id: 'vk-f-nachweis', value: v.steuer_nachweis_am || '' }),
+      sicher: h('input', { type: 'number', id: 'vk-f-sicher', value: v.sicherheit_betrag == null ? '' : v.sicherheit_betrag, min: '0', step: '0.01', inputmode: 'decimal' }),
+      sicherZur: h('input', { type: 'date', id: 'vk-f-sicher-zur', value: v.sicherheit_zurueck_am || '' })
     };
+    F.svart.value = v.verkaufsart || 'inland';
+    var svBox = h('div', { class: 'vk-sv-box' });
+    function svZeigen() {
+      var a = F.svart.value, us = a === 'us_streitkraefte', eu = a === 'export_eu', dl = a === 'export_drittland';
+      var nachweisText = us ? 'Abwicklungsschein abgelegt am' : eu ? 'Gelangensbestätigung da am' : 'Ausgangsvermerk da am';
+      svBox.replaceChildren(a === 'inland' ? h('p', { class: 'muted klein', text: 'Inlandsverkauf: keine weiteren Angaben nötig.' }) : h('div', {},
+        h('p', { class: 'muted klein', style: 'margin:4px 0 8px', text: us ? 'Wichtig: Bestellung erst unterschreiben, wenn das US-Formular (NF-2) vorliegt. Keine Zahlungseinladung – Zahlung per Bankscheck.'
+          : eu ? 'Steuerfrei nur mit Nachweis (USt-IdNr. bzw. Neufahrzeug und Gelangensbestätigung). Checkliste in Phase 3a.' : 'Steuerfrei nur mit Ausfuhrnachweis (Ausgangsvermerk). Checkliste in Phase 3a.' }),
+        h('div', { class: 'zeile2' }, EG.feld('Land des Käufers', F.land), eu ? EG.feld('USt-IdNr. des Käufers', F.ustid) : us ? EG.feld('Nr. US-Formular (NF-2)', F.usNr) : EG.feld('Ausfuhrkennzeichen', F.ausfKz)),
+        eu ? h('div', { class: 'zeile2' }, EG.feld('USt-IdNr. geprüft am (BZSt)', F.ustidAm), EG.feld(nachweisText, F.nachweisAm)) : null,
+        us ? h('div', { class: 'zeile2' }, EG.feld('US-Formular gültig bis', F.usBis), EG.feld(nachweisText, F.nachweisAm)) : null,
+        dl ? h('div', { class: 'zeile2' }, EG.feld('MRN der Ausfuhranmeldung', F.mrn), EG.feld(nachweisText, F.nachweisAm)) : null,
+        us ? null : h('div', { class: 'zeile2' }, EG.feld('Sicherheitsleistung in € (wenn vereinbart)', F.sicher), EG.feld('Sicherheit zurückgezahlt am', F.sicherZur))));
+    }
+    F.svart.addEventListener('change', svZeigen);
+    svZeigen();
     F.nachtrag.checked = !!v.nachtrag;
     F.verk.value = VERKAEUFER.indexOf(v.verkaeufer) >= 0 ? v.verkaeufer : '';
     var inhalt = h('div', {},
@@ -679,6 +713,7 @@
       !vorhanden && meineRolle() === 'verkauf' ? h('p', { class: 'muted klein', style: 'margin:-4px 0 8px', text: 'Bitte jetzt den Verkäufer wählen: Danach können ihn nur OS, Dispo und Buchhaltung ändern (Provision).' }) : null,
       EG.feld('Bestell-Nr.', F.bestell),
       EG.feld('Zubehör (Feld Zubehör)', F.zubehoer),
+      EG.feld('Verkaufsart', F.svart), svBox,
       h('label', { class: 'vk-nachtrag-wahl', style: 'display:flex;gap:10px;align-items:flex-start;margin-top:10px;cursor:pointer' }, F.nachtrag,
         h('span', {}, h('strong', { text: 'Akte nachtragen' }), h('br'),
           h('span', { class: 'muted klein', text: 'Der Verkauf ist schon passiert. Die Phasen müssen nicht der Reihe nach grün sein. Die Freigabe Auslieferung bleibt gesperrt, bis voll bezahlt ist.' }))));
@@ -697,8 +732,14 @@
             interne_nr: nr || null, autrado_nr: F.autrado.value.trim() || null, hersteller: F.hersteller.value.trim() || null, modell: F.modell.value.trim(),
             farbe: F.farbe.value.trim() || null, fin: fin || null, kunde_name: F.kunde.value.trim(), kunde_telefon: F.tel.value.trim() || null,
             kunde_email: F.mail.value.trim() || null, uebergabe_termin: F.termin.value || null, bestell_nr: F.bestell.value.trim() || null,
-            zubehoer: F.zubehoer.value.trim() || null, nachtrag: !!F.nachtrag.checked
+            zubehoer: F.zubehoer.value.trim() || null, nachtrag: !!F.nachtrag.checked,
+            verkaufsart: F.svart.value || 'inland', kaeufer_land: F.land.value.trim() || null, kaeufer_ust_idnr: F.ustid.value.trim().toUpperCase().replace(/\s+/g, '') || null,
+            ust_idnr_geprueft_am: F.ustidAm.value || null, us_formular_nr: F.usNr.value.trim() || null, us_formular_gueltig_bis: F.usBis.value || null,
+            ausfuhrkennzeichen: F.ausfKz.value.trim().toUpperCase() || null, ausfuhr_mrn: F.mrn.value.trim().toUpperCase() || null, steuer_nachweis_am: F.nachweisAm.value || null,
+            sicherheit_betrag: F.sicher.value === '' ? null : Number(F.sicher.value), sicherheit_zurueck_am: F.sicherZur.value || null
           };
+          if (felder.ausfuhr_mrn && !/^[0-9]{2}[A-Z]{2}[0-9A-Z]{14}$/.test(felder.ausfuhr_mrn)) return 'Die MRN hat 18 Zeichen (2 Ziffern Jahr, Ländercode, 14 Zeichen) – oder leer lassen.';
+          if (felder.verkaufsart === 'us_streitkraefte' && felder.us_formular_gueltig_bis && felder.us_formular_gueltig_bis < EG.heute()) return 'Das US-Formular ist abgelaufen (gültig bis ' + EG.fmtDatum(felder.us_formular_gueltig_bis) + ').';
           if (verkErlaubt) felder.verkaeufer = F.verk.value || null;   // Verkäufer nur senden, wenn die Rolle ihn setzen darf (Datenbank-Sperre)
           if (vb && vb.fahrzeug_id && !vorhanden) felder.fahrzeug_id = vb.fahrzeug_id;
           if (!vorhanden && vb) {
@@ -866,6 +907,7 @@
     z('Bestell-Nr.', a.bestell_nr);
     z('Verkäufer', a.verkaeufer);
     z('Zubehör', a.zubehoer);
+    if (a.verkaufsart && a.verkaufsart !== 'inland') z('Verkaufsart', h('span', {}, EG.pill(SV_TEXT[a.verkaufsart] || a.verkaufsart, 'gold'), a.kaeufer_land ? ' · ' + a.kaeufer_land : ''));
     var ueber = istOffen(a) && a.uebergabe_termin && a.uebergabe_termin < EG.heute();
     z('Übergabetermin', a.uebergabe_termin ? h('span', {}, EG.fmtDatum(a.uebergabe_termin), ueber ? [' ', EG.pill('überschritten', 'rot')] : null) : 'noch nicht festgelegt');
     z('Zahlungsstand', S.kx && S.kx.zahlung ? EG.pill(ZAHL_TEXT[S.kx.zahlung], ZAHL_PILL[S.kx.zahlung]) : 'keine Angabe');
@@ -1015,8 +1057,12 @@
       body.appendChild(EG.banner([h('strong', { text: 'Diese Phase entfällt' }), (info.phaseAuto ? ' (automatisch)' : '') + (info.phaseGrund ? ': ' + info.phaseGrund : '')], 'info'));
       if (!info.phaseAuto && darfPhase) body.appendChild(h('button', { type: 'button', class: 'btn btn-ghost btn-klein', text: 'Phase wieder aktivieren', onclick: function () { phaseEntfaellt(info, false).catch(EG.fehler); } }));
     } else {
-      var acFertig = false;
+      var acFertig = false, svBlock = null;
       info.punkte.forEach(function (pe) {
+        if (ph.key === 'p03s') {   // Sonderverkauf: nur die Checkliste der gewählten Verkaufsart zeigen
+          if (pe.auto && pe.st === 'entfaellt' && /^Nur bei /.test(pe.grund || '')) return;
+          if (pe.def.block && pe.def.block !== svBlock) { svBlock = pe.def.block; body.appendChild(h('h3', { class: 'vk-sv-block', style: 'margin:12px 0 4px;font-size:15px', text: svBlock })); }
+        }
         if (pe.def.gruppe === 'ac') {
           if (!acFertig) { body.appendChild(acGruppe(info)); acFertig = true; }
           return;

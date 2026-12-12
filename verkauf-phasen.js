@@ -1,4 +1,7 @@
 /* Stieber-App – Verkaufsablauf in 11 Phasen + Bereiche (window.VK_PHASEN)
+   Nachtrag 12.12.2026 (Oli „A“, Sonderverkauf): Phase p03s „3a Sonderverkauf“ mit Checklisten für US-Streitkräfte (Art. 67 Abs. 3 NATO-ZAbk),
+   Export EU (§ 6a UStG) und Export Drittland (§ 6 UStG). Sie richtet sich nach verkauf.akte.verkaufsart (inland | us_streitkraefte | export_eu | export_drittland)
+   und entfällt bei inland. Bedingung { datenquelle, nichtIn:[…] } ist neu (verkauf-ampel.js). Zulassungspunkte, Phase 8 und die Zahlungseinladung entfallen je nach Art.
    Nachtrag 26.11.2026 (Plan „AB an Kunde in der App“ v2): Punkt 45 ohne Quelle { dokument: 'ab' } – grün erst mit „AB an Kunden gesendet“ (verkauf-ab-kunde.js).
    Nachtrag 25.11.2026 (Oli „A umsetzen“): neue Quellenart { dokument: '<art>' } (art = ab | zahlungsaufstellung | schild | uebergabeprotokoll, wie in verkauf.dokument).
    Sie wird in qParse zur Quelle { phase:'dok', k:<art>, nurLesen:true, dokument:<art> }; die Zeile dazu liefert verkauf-unterlagen.js (VK_DU.dokumenteInPm → pm.dok.<art>,
@@ -138,6 +141,15 @@
   var ABHOLUNG = { phase: 'v5', k: 'abholung_lieferung', wert: 'Abholung', grund: 'Kunde holt ab' };
   var IM_HAUS = { kontext: 'transportstatus', in: ['5 im Haus'], grund: 'Fahrzeug ist schon im Haus' };
   var OHNE_ZULASSUNG = { phase: 'zulassung', k: 'zulassung_status', wert: 'ohne', grund: 'Fahrzeug wird ohne Zulassung übergeben' };
+  // Sonderverkauf (12.12.2026): Verkaufsart steht in der Akte (verkauf.akte.verkaufsart); leer = inland
+  var SV = 'verkauf.akte.verkaufsart';
+  var SV_ALLE = ['us_streitkraefte', 'export_eu', 'export_drittland'];
+  var SONDER_KEINE_ZUL = { datenquelle: SV, in: SV_ALLE, grund: 'Keine deutsche Zulassung durch uns (Sonderverkauf, siehe Phase 3a)' };
+  var NUR_US = { datenquelle: SV, nichtIn: ['us_streitkraefte'], grund: 'Nur bei Verkauf an US-Streitkräfte' };
+  var NUR_EU = { datenquelle: SV, nichtIn: ['export_eu'], grund: 'Nur bei Export in die EU' };
+  var NUR_DL = { datenquelle: SV, nichtIn: ['export_drittland'], grund: 'Nur bei Export in ein Drittland' };
+  var EU_MIT_UST = [{ phase: 'p03s', k: 'e_steuer', wert: 'mit 19 % deutscher USt (Gebraucht, Privat)', grund: 'Lieferung mit deutscher USt – kein Nachweis nötig' },
+                    { phase: 'p03s', k: 'e_steuer', wert: 'differenzbesteuert § 25a (deutsche Steuer)', grund: 'Differenzbesteuert – kein Nachweis nötig' }];
   var KEIN_EK_FIN = { datenquelle: 'bestand.einkauf.ek_finanzierung', nichtWahr: true, grund: 'Kein einfinanzierter Lagerwagen' };
   var ERGEBNIS_ABSCHLUSS = ['Weiter zum Angebot', 'Bedenkzeit', 'Kein Kauf'];
 
@@ -204,14 +216,14 @@
       punkte: [
         P(30, 'bestellung_autrado', 'Bestellung in Autrado erstellt', true, ['v5.bestellung_autrado'], { eingabe: 'text', label: 'Bestell-Nr. (z. B. 2610-12345)', wertPflicht: true, setzeBestellNr: true }),
         P(31, 'unterschrieben', 'Bestellung vom Kunden unterschrieben', true, ['v5.unterschrieben'], { foto: true }),
-        P(32, 'zahlungsart', 'Zahlungsart festgelegt', true, ['v5.zahlungsart'], { eingabe: 'auswahl', label: 'Zahlungsart', optionen: ['Überweisung', 'Finanzierung', 'Bar', 'Gemischt'], hinweis: 'Bar ab 10.000 € nur mit Geldwäsche-Bogen (GwG).' }),
+        P(32, 'zahlungsart', 'Zahlungsart festgelegt', true, ['v5.zahlungsart'], { eingabe: 'auswahl', label: 'Zahlungsart', optionen: ['Überweisung', 'Finanzierung', 'Bar', 'Gemischt', 'Bankscheck (US-Streitkräfte)'], hinweis: 'Bar ab 10.000 € nur mit Geldwäsche-Bogen (GwG). US-Streitkräfte: nur Bankscheck bzw. Finanzierung über die Beschaffungsstelle (Phase 3a).' }),
         P(33, 'anzahlung', 'Anzahlung vereinbart', true, ['v5.anzahlung'], { eingabe: 'betrag', label: 'Anzahlung in €', hinweis: 'Keine Anzahlung? Dann „entfällt“ mit Grund.' }),
         P(34, 'zul_ausweis', 'Ausweis (Kopie/Foto)', true, ['v5.zul_ausweis', 'nach_verkauf.ausweis_kopiert'], { foto: true }),
         P(35, 'zul_evb', 'eVB-Nummer', true, ['v5.zul_evb'], { eingabe: 'text', label: 'eVB-Nummer', wertPflicht: true, datenquelle: 'verkauf.akte.evb_nr', datenOk: true,
-          hinweis: 'Zählt auch als erledigt, wenn die eVB-Nummer schon in der Akte steht (Entscheidung Oli 15.11.2026).' }),
-        P(36, 'zul_sepa', 'SEPA-Mandat', true, ['v5.zul_sepa'], { foto: true }),
-        P(37, 'zul_vollmacht', 'Vollmacht', true, ['v5.zul_vollmacht'], { foto: true }),
-        P(38, 'zul_wunschkennzeichen', 'Wunschkennzeichen', false, ['v5.zul_wunschkennzeichen'], { eingabe: 'text', label: 'Wunschkennzeichen' }),
+          hinweis: 'Zählt auch als erledigt, wenn die eVB-Nummer schon in der Akte steht (Entscheidung Oli 15.11.2026).', entfaelltWenn: [SONDER_KEINE_ZUL] }),
+        P(36, 'zul_sepa', 'SEPA-Mandat', true, ['v5.zul_sepa'], { foto: true, entfaelltWenn: [SONDER_KEINE_ZUL] }),
+        P(37, 'zul_vollmacht', 'Vollmacht', true, ['v5.zul_vollmacht'], { foto: true, entfaelltWenn: [SONDER_KEINE_ZUL] }),
+        P(38, 'zul_wunschkennzeichen', 'Wunschkennzeichen', false, ['v5.zul_wunschkennzeichen'], { eingabe: 'text', label: 'Wunschkennzeichen', entfaelltWenn: [SONDER_KEINE_ZUL] }),
         P(39, 'datenschutz', 'Datenschutz-Einwilligung unterschrieben (Vorlage 71)', true, ['v2.datenschutz', 'v5.datenschutz_nachholen', 'v9.datenschutz_uebergabe'], { foto: true }),
         P(40, 'fin_gerechnet', 'Finanzierung gerechnet (Openbank)', false, ['v4.fin_gerechnet'], { entfaelltWenn: [KEINE_FIN] }),
         P(41, 'fin_antrag', 'Finanzierungsantrag gestellt: Zusage oder Ablehnung', true, ['v4.fin_antrag'], { eingabe: 'auswahl', label: 'Entscheidung der Bank', optionen: ['Zusage', 'Ablehnung'], entfaelltWenn: [KEINE_FIN] }),
@@ -222,6 +234,79 @@
         P(45, 'auftragsbestaetigung_kunde', 'Auftragsbestätigung an den Kunden (Mail in OneDrive)', true, ['nach_verkauf.auftragsbestaetigung_kunde', 'nach_verkauf.auftragsbest_mail_onedrive'],
           { hinweis: 'Grün, sobald die AB an den Kunden gesendet ist: Knopf „AB an Kunden gesendet“ unter Unterlagen (schreibt die Masterliste). Das PDF allein reicht seit 26.11.2026 nicht mehr.' }),
         P(46, 'claude_eintraege', 'Claude: Masterliste, Lead Liste, Börsen/ONLINE aus, Akte angelegt', true, ['v5.claude_eintraege'], { hinweis: 'Nach dem Umschalten (1b) ohne Masterliste.' })
+      ]
+    },
+    /* ============ 3a Sonderverkauf (neu 12.12.2026): US-Streitkräfte, Export EU, Export Drittland ============ */
+    {
+      key: 'p03s', nr: '3a', typ: 'phase', name: 'Sonderverkauf (steuerfrei / Export)', wer: 'Verkauf, Dispo, Buchhaltung', art: 'bearbeiten', rollen: VERKAUF,
+      entfaelltWenn: [{ datenquelle: SV, nichtIn: SV_ALLE, grund: 'Inlandsverkauf (Verkaufsart in der Akte unter „Daten ändern“)' }],
+      hinweis: 'Erscheint, wenn in der Akte eine andere Verkaufsart als Inland gewählt ist. Keine Steuerberatung: im Zweifel Steuerberater fragen. Checklisten im Skill fahrzeug-verkauft, references/sonderverkauf-checklisten.md.',
+      punkte: [
+        /* --- US-Streitkräfte (Art. 67 Abs. 3 NATO-ZAbk) --- */
+        P(null, 'u_berechtigung', 'US: Berechtigung geklärt (Soldat, Zivilangestellter oder Angehöriger)', true, ['p03s.u_berechtigung'], { eingabe: 'auswahl', label: 'Käufer ist',
+          optionen: ['Soldat', 'Zivilangestellter', 'Angehöriger', 'Vertragsfirma (Status geprüft)'], entfaelltWenn: [NUR_US], block: 'US-Streitkräfte',
+          hinweis: 'Vertragsfirmen (Contractors) sind oft nicht berechtigt. Das letzte Wort hat die Beschaffungsstelle (VAT Office).' }),
+        P(null, 'u_kostenvoranschlag', 'US: Kostenvoranschlag NETTO an CMWRF bzw. USAFE mit Name und Anschrift des Kunden – noch KEINE Bestellung', true, ['p03s.u_kostenvoranschlag'],
+          { foto: true, entfaelltWenn: [NUR_US], block: 'US-Streitkräfte', hinweis: 'Kostenvoranschlag, kein Kaufvertrag: Fahrzeug mit FIN, Zubehör, Nettopreise. Damit holt der Kunde beim VAT Office das Formular NF-2.' }),
+        P(null, 'u_formular', 'US: Formular NF-2 / Beschaffungsauftrag AE Form 215-6B mit Abwicklungsschein liegt vor (Nr. und „gültig bis“ in der Akte)', true, ['p03s.u_formular'],
+          { foto: true, fotoPflicht: true, datenquelle: 'verkauf.akte.us_formular_nr', datenOk: true, entfaelltWenn: [NUR_US], block: 'US-Streitkräfte',
+            hinweis: 'Gültigkeit in Feld 3 prüfen (NF-2: 90 Tage). Die Bestellung muss in diesem Zeitraum unterschrieben werden, die Lieferung darf später sein.' }),
+        P(null, 'u_ausweis', 'US: Name mit dem Dienstausweis abgeglichen (Feld 6 oder 9 des Formulars)', true, ['p03s.u_ausweis'], { entfaelltWenn: [NUR_US], block: 'US-Streitkräfte' }),
+        P(null, 'u_bestellung_netto', 'US: Bestellung NETTO erst nach dem Formular unterschrieben, Formulare mit dem Kunden ausgefüllt', true, ['p03s.u_bestellung_netto'],
+          { foto: true, entfaelltWenn: [NUR_US], block: 'US-Streitkräfte', hinweis: 'Bestellung oder Anzahlung vor dem Formular = Vertrag direkt mit dem Kunden, dann gibt es keine Steuerbefreiung (auch nicht durch späteren Tausch).' }),
+        P(null, 'u_zahlung', 'US: Zahlung per Bankscheck an Beschaffungsstelle und Autohaus (bei Finanzierung: doppelte Abtretungserklärung)', true, ['p03s.u_zahlung'],
+          { eingabe: 'auswahl', label: 'Zahlung', optionen: ['Bankscheck', 'Finanzierung mit doppelter Abtretung', 'Bankscheck + Finanzierung'], rollen: BUERO, wer: 'Dispo, Buchhaltung',
+            entfaelltWenn: [NUR_US], block: 'US-Streitkräfte', hinweis: 'Keine Überweisung, kein Bargeld, keine Karte vom Kunden direkt. Abtretungserklärung sorgfältig aufbewahren.' }),
+        P(null, 'u_rechnung', 'US: Nettorechnung an die Beschaffungsstelle, 0 % USt, Vermerk „Umsatzsteuerbefreit nach Art. 67 Abs. 3 NATO-ZAbk“', true, ['p03s.u_rechnung'],
+          { rollen: BUERO, wer: 'Dispo, Buchhaltung', entfaelltWenn: [NUR_US], block: 'US-Streitkräfte', hinweis: 'Für die US-Zulassung: Marke, Modell, Baujahr, FIN, Käuferdaten auf der Rechnung.' }),
+        P(null, 'u_ablage', 'US: Ablage für den Steuerberater (gelber Durchschlag Beschaffungsauftrag, Abwicklungsschein mit allen Teilen, Rechnungskopie)', true, ['p03s.u_ablage'],
+          { foto: true, rollen: BUERO, wer: 'Buchhaltung', datenquelle: 'verkauf.akte.steuer_nachweis_am', datenOk: true, entfaelltWenn: [NUR_US], block: 'US-Streitkräfte' }),
+        P(null, 'u_papiere_zulassung', 'US: Papiere für die US-Zulassungsstelle übergeben (Rechnung, ZB I + II mit Außerbetriebsetzung bzw. COC)', true, ['p03s.u_papiere_zulassung'],
+          { entfaelltWenn: [NUR_US], block: 'US-Streitkräfte', hinweis: 'Die Kundin bzw. der Kunde lässt selbst bei der US-Zulassungsstelle zu (eigene Versicherung, Insurance Confirmation Card).' }),
+
+        /* --- Export EU (innergemeinschaftliche Lieferung, § 6a UStG) --- */
+        P(null, 'e_kunde', 'EU: Käufer ist Unternehmer oder Privat (Land in der Akte)', true, ['p03s.e_kunde'], { eingabe: 'auswahl', label: 'Käufer', optionen: ['Unternehmer', 'Privat'],
+          entfaelltWenn: [NUR_EU], block: 'Export EU' }),
+        P(null, 'e_ustid', 'EU: USt-IdNr. qualifiziert beim BZSt geprüft (Ausdruck, Datum in der Akte)', true, ['p03s.e_ustid'],
+          { foto: true, datenquelle: 'verkauf.akte.ust_idnr_geprueft_am', datenOk: true, entfaelltWenn: [NUR_EU, { phase: 'p03s', k: 'e_kunde', wert: 'Privat', grund: 'Privatkunde – keine USt-IdNr.' }],
+            block: 'Export EU', hinweis: 'Qualifizierte Abfrage (Name und Anschrift) am Tag der Lieferung wiederholen. Firmenkunde: Handelsregisterauszug und Vollmacht des Abholers.' }),
+        P(null, 'e_steuer', 'EU: Steuerfall festgelegt', true, ['p03s.e_steuer'], { eingabe: 'auswahl', label: 'Steuerfall',
+          optionen: ['steuerfrei (Unternehmer mit USt-IdNr.)', 'steuerfrei (Neufahrzeug an Privat)', 'mit 19 % deutscher USt (Gebraucht, Privat)', 'differenzbesteuert § 25a (deutsche Steuer)'],
+          entfaelltWenn: [NUR_EU], block: 'Export EU', hinweis: 'Neufahrzeug = höchstens 6 Monate seit Erstzulassung ODER höchstens 6.000 km. Differenzbesteuerte Fahrzeuge sind nie steuerfrei. Im Zweifel Steuerberater.' }),
+        P(null, 'e_transport', 'EU: Transport festgelegt (Abholung oder Spedition)', true, ['p03s.e_transport'], { eingabe: 'auswahl', label: 'Transport',
+          optionen: ['Abholung durch Kunde', 'Spedition durch uns', 'Spedition durch Kunde'], entfaelltWenn: [NUR_EU], block: 'Export EU',
+          hinweis: 'Abholung: Ausweis des Abholers kopieren, bei Firma schriftliche Vollmacht. Spedition: CMR-Frachtbrief mit FIN.' }),
+        P(null, 'e_abholer', 'EU: Abholer identifiziert (Ausweis-Kopie, Vollmacht bei Firma oder Beauftragtem)', true, ['p03s.e_abholer'],
+          { foto: true, entfaelltWenn: [NUR_EU, { phase: 'p03s', k: 'e_transport', wert: 'Spedition durch uns', grund: 'Wir versenden selbst' }], block: 'Export EU' }),
+        P(null, 'e_rechnung', 'EU: Rechnung passend zum Steuerfall (steuerfrei: beide USt-IdNrn. und Vermerk „steuerfreie innergemeinschaftliche Lieferung“; Neufahrzeug: Erstzulassung und km)', true,
+          ['p03s.e_rechnung'], { rollen: BUERO, wer: 'Dispo, Buchhaltung', entfaelltWenn: [NUR_EU], block: 'Export EU' }),
+        P(null, 'e_sicherheit', 'EU: Sicherheitsleistung in Höhe der USt bis zum Nachweis (wenn vereinbart, Betrag in der Akte)', false, ['p03s.e_sicherheit'],
+          { eingabe: 'betrag', label: 'Sicherheit in €', rollen: BUERO, entfaelltWenn: [NUR_EU].concat(EU_MIT_UST), block: 'Export EU' }),
+        P(null, 'e_gelangen', 'EU: Gelangensbestätigung mit FIN (oder CMR mit Empfangsbestätigung) liegt vor', true, ['p03s.e_gelangen'],
+          { foto: true, rollen: BUERO, wer: 'Dispo, Buchhaltung', datenquelle: 'verkauf.akte.steuer_nachweis_am', datenOk: true, entfaelltWenn: [NUR_EU].concat(EU_MIT_UST), block: 'Export EU' }),
+        P(null, 'e_meldung', 'EU: Zusammenfassende Meldung (Unternehmer) bzw. Meldung neues Fahrzeug an das BZSt (Privat) erledigt', true, ['p03s.e_meldung'],
+          { rollen: BUERO, wer: 'Buchhaltung', entfaelltWenn: [NUR_EU].concat(EU_MIT_UST), block: 'Export EU' }),
+
+        /* --- Export Drittland (Ausfuhrlieferung, § 6 UStG) --- */
+        P(null, 'd_kunde', 'Drittland: Käufer mit Wohnsitz bzw. Sitz außerhalb der EU nachgewiesen (Pass, Meldebescheinigung, Firmennachweis)', true, ['p03s.d_kunde'],
+          { foto: true, entfaelltWenn: [NUR_DL], block: 'Export Drittland' }),
+        P(null, 'd_transport', 'Drittland: Transport festgelegt', true, ['p03s.d_transport'], { eingabe: 'auswahl', label: 'Transport',
+          optionen: ['eigene Achse mit Ausfuhrkennzeichen', 'eigene Achse ohne Ausfuhrkennzeichen', 'Spedition durch uns', 'Spedition durch Kunde'], entfaelltWenn: [NUR_DL], block: 'Export Drittland' }),
+        P(null, 'd_kennzeichen', 'Drittland: Ausfuhrkennzeichen mit Versicherung beantragt (Nummer in der Akte)', true, ['p03s.d_kennzeichen'],
+          { datenquelle: 'verkauf.akte.ausfuhrkennzeichen', datenOk: true, entfaelltWenn: [NUR_DL, { phase: 'p03s', k: 'd_transport', nichtIn: ['eigene Achse mit Ausfuhrkennzeichen'], grund: 'Kein Ausfuhrkennzeichen' }],
+            block: 'Export Drittland' }),
+        P(null, 'd_ausfuhranmeldung', 'Drittland: Ausfuhranmeldung über ATLAS gestellt (MRN in der Akte)', true, ['p03s.d_ausfuhranmeldung'],
+          { datenquelle: 'verkauf.akte.ausfuhr_mrn', datenOk: true, rollen: BUERO, wer: 'Dispo, Buchhaltung', entfaelltWenn: [NUR_DL], block: 'Export Drittland',
+            hinweis: 'Rechnung, FIN und Ausfuhrkennzeichen müssen zum Beleg passen. Zollamt bzw. Spedition erstellt die Anmeldung.' }),
+        P(null, 'd_rechnung', 'Drittland: Rechnung ohne USt mit FIN und Vermerk „steuerfreie Ausfuhrlieferung (§ 4 Nr. 1a UStG)“', true, ['p03s.d_rechnung'],
+          { rollen: BUERO, wer: 'Dispo, Buchhaltung', entfaelltWenn: [NUR_DL], block: 'Export Drittland' }),
+        P(null, 'd_sicherheit', 'Drittland: Sicherheitsleistung in Höhe der USt bis zum Ausgangsvermerk (wenn vereinbart, Betrag in der Akte)', false, ['p03s.d_sicherheit'],
+          { eingabe: 'betrag', label: 'Sicherheit in €', rollen: BUERO, entfaelltWenn: [NUR_DL], block: 'Export Drittland' }),
+        P(null, 'd_ausgangsvermerk', 'Drittland: Ausgangsvermerk (ATLAS) liegt vor', true, ['p03s.d_ausgangsvermerk'],
+          { foto: true, rollen: BUERO, wer: 'Dispo, Buchhaltung', datenquelle: 'verkauf.akte.steuer_nachweis_am', datenOk: true, entfaelltWenn: [NUR_DL], block: 'Export Drittland' }),
+        P(null, 'd_nachweis_drittland', 'Drittland: Nachweis über Zulassung, Verzollung oder Einfuhrsteuer im Drittland liegt vor', true, ['p03s.d_nachweis_drittland'],
+          { foto: true, rollen: BUERO, entfaelltWenn: [NUR_DL, { phase: 'p03s', k: 'd_transport', wert: 'eigene Achse mit Ausfuhrkennzeichen', grund: 'Ausfuhr mit Ausfuhrkennzeichen (Nummer steht auf dem Ausfuhrbeleg)' }],
+            block: 'Export Drittland', hinweis: 'Pflicht bei zulassungspflichtigen Fahrzeugen, die ohne Ausfuhrkennzeichen ausgeführt werden (§ 9 Abs. 2 UStDV).' })
       ]
     },
     /* ============ 4 Inzahlungnahme (neu gruppiert, 4 neue Punkte) ============ */
@@ -272,8 +357,8 @@
     },
     /* ============ 8 Stand Zulassung (nur Masterliste, Anzeige) ============ */
     {
-      key: 'p08', nr: 8, typ: 'phase', name: 'Zulassung', wer: 'Dispo', art: 'anzeige', rollen: BUERO, entfaelltWenn: [OHNE_ZULASSUNG],
-      hinweis: 'Für den Verkäufer nur Anzeige. Entfällt, wenn das Fahrzeug ohne Zulassung übergeben wird.',
+      key: 'p08', nr: 8, typ: 'phase', name: 'Zulassung', wer: 'Dispo', art: 'anzeige', rollen: BUERO, entfaelltWenn: [OHNE_ZULASSUNG, SONDER_KEINE_ZUL],
+      hinweis: 'Für den Verkäufer nur Anzeige. Entfällt, wenn das Fahrzeug ohne Zulassung übergeben wird oder ein Sonderverkauf ist (US-Streitkräfte, Export – Kennzeichen dann in Phase 3a).',
       punkte: [
         P(84, 'zulassungsunterlagen_pruefen', 'Zulassungsunterlagen geprüft', true, ['zulassung.zulassungsunterlagen_pruefen']),
         P(85, 'zulassungsdienst', 'Zulassungsdienst beauftragt (ZB II aus Tresor, COC, Vollmacht, eVB, SEPA)', true, ['v8.zulassungsdienst'], { eingabe: 'auswahl', label: 'Dienst',
@@ -292,8 +377,8 @@
       key: 'p09', nr: 9, typ: 'phase', name: 'Freigabe Auslieferung', wer: 'OS, Dispo, Buchhaltung', art: 'freigabe', rollen: BUERO, transportAnzeigen: true,
       sperre: { typ: 'zahlung', bedingung: { kontext: 'zahlung', in: ['bezahlt'] }, aufhebenRollen: BUERO, grundPflicht: true,
         text: 'Die Zahlung ist noch nicht voll eingegangen. Freigabe erst danach – oder mit Aufhebung der Sperre durch OS, Dispo oder Buchhaltung (Pflicht-Grund, Name und Zeit werden gespeichert).' },
-      warnWennNichtGruen: ['p07', 'p08', 'a2_anlieferung'],
-      hinweis: 'Voll bezahlt ist die Sperre. Sind Aufbereitung, Zulassung oder Transport noch nicht grün, ist die Freigabe mit Pflicht-Grund trotzdem möglich.',
+      warnWennNichtGruen: ['p03s', 'p07', 'p08', 'a2_anlieferung'],
+      hinweis: 'Voll bezahlt ist die Sperre. Sind Sonderverkauf (3a), Aufbereitung, Zulassung oder Transport noch nicht grün, ist die Freigabe mit Pflicht-Grund trotzdem möglich.',
       punkte: [
         P(94, 'freigabe_auslieferung', 'Freigabe Auslieferung (OS, Dispo oder Buchhaltung)', true, ['p09.freigabe_auslieferung'], { keinEntfaellt: true, seg: ['ok', 'nok'],
           segLabels: { ok: 'Freigeben', nok: 'Rückfrage' }, hinweis: 'Bei offenen Punkten in Aufbereitung, Zulassung oder Transport verlangt die App einen Grund.' })
@@ -355,7 +440,8 @@
         P(55, 'repdoc_rechnung', 'Rechnung in Repdoc erstellt (Handelsakte → „den Verkauf durchführen“)', true, ['v7.repdoc_rechnung', 'nach_verkauf.repdoc_rechnung_erstellt'], { eingabe: 'text', label: 'Rechnungsnummer Repdoc',
           hinweis: 'Liegt die Lieferantenrechnung vor, gleich mit der Zahlungseinladung schicken. Sonst nach vollem Zahlungseingang erstellen und bei der Übergabe mit „bezahlt“ übergeben.' }),
         P(56, 'repdoc_zubehoerrechnung', 'Zubehörrechnung in Repdoc', true, ['nach_verkauf.repdoc_zubehoerrechnung'], { hinweis: '„Hat keine“ zählt als erledigt (kommt aus der Masterliste).' }),
-        P(57, 'zahlungseinladung', 'Zahlungseinladung an den Kunden gesendet (Lagerfahrzeug: Mail mit Repdoc-Rechnung)', true, ['v7.zahlungseinladung', 'nach_verkauf.zahlungsaufforderung']),
+        P(57, 'zahlungseinladung', 'Zahlungseinladung an den Kunden gesendet (Lagerfahrzeug: Mail mit Repdoc-Rechnung)', true, ['v7.zahlungseinladung', 'nach_verkauf.zahlungsaufforderung'],
+          { entfaelltWenn: [{ datenquelle: SV, in: ['us_streitkraefte'], grund: 'US-Streitkräfte: keine Zahlungseinladung – Zahlung per Bankscheck über die Beschaffungsstelle (Phase 3a)' }] }),
         P(58, 'anzahlung_da', 'Anzahlung ist eingegangen', true, ['v7.anzahlung_da'], { eingabe: 'betrag', label: 'Eingegangen in €',
           entfaelltWenn: [{ phase: 'v5', k: 'anzahlung', status: 'entfaellt', grund: 'Keine Anzahlung vereinbart' }] }),
         P(59, 'fin_ausgezahlt', 'Finanzierung ausgezahlt (Bank)', true, ['v7.fin_ausgezahlt'], { entfaelltWenn: [KEINE_FIN] }),
@@ -420,7 +506,8 @@
   ];
   /* Neue Speicher-Schlüssel (gibt es heute nicht in der Datenbank; das Datenbank-Paket richtet sie ein) */
   W.VK_NEUE_SCHLUESSEL = ['p04.bewertung', 'p04.ankaufvertrag', 'p04.abloese_geklaert', 'p04.fahrzeug_eingegangen', 'a1_lieferant.rechnung_geprueft',
-    'p09.freigabe_auslieferung', 'p10.kunde_zufrieden', 'p10.uebergabe_mail', 'p10.fehlt_zugesendet', 'p10.name_fahrzeugannehmer', 'p11.bewertung_zugeordnet'];
+    'p09.freigabe_auslieferung', 'p10.kunde_zufrieden', 'p10.uebergabe_mail', 'p10.fehlt_zugesendet', 'p10.name_fahrzeugannehmer', 'p11.bewertung_zugeordnet',
+    'p03s.* (Sonderverkauf, 12.12.2026: u_*, e_*, d_*)'];
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { VK_PHASEN: W.VK_PHASEN, VK_ENTFALLEN: W.VK_ENTFALLEN, VK_SYSTEM: W.VK_SYSTEM, VK_NEUE_SCHLUESSEL: W.VK_NEUE_SCHLUESSEL, VK_AC: W.VK_AC };

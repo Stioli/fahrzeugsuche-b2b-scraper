@@ -1,5 +1,5 @@
 /* Stieber-App – Übersicht Vollständigkeit (A4): Ampel je Phase/Bereich (window.VK_AMPEL)
-   Stand 14.11.2026 (Entwurf VA1). Reine Funktionen, kein DOM, kein Speichern. Läuft im Browser (window.VK_AMPEL) und in Node (module.exports).
+   Stand 14.11.2026 (Entwurf VA1). Nachtrag 12.12.2026: Bedingung { datenquelle, nichtIn } (Sonderverkauf, Phase 3a). Reine Funktionen, kein DOM, kein Speichern. Läuft im Browser (window.VK_AMPEL) und in Node (module.exports).
    Definition: verkauf-phasen.js (window.VK_PHASEN). Regeln: Plan Verkaufsablauf v2, Abschnitt 6.
 
    VK_AMPEL.berechne(phasen, zeilen, kontext) → { phasen:[…], nachKey:{p01:…}, fehlt:[…], gesamt }
@@ -77,6 +77,7 @@
         var dv = datenWert(c.datenquelle, c.kontextFeld);
         if (c.nichtWahr) return dv === false || dv === null || dv === '';
         if (c.in) return inListe(c.in, dv);
+        if (c.nichtIn) return !inListe(c.nichtIn, dv);   // 12.12.2026 (Sonderverkauf): leer/fehlend zählt als „nicht in der Liste“
         return !!dv;
       }
       var e = roh(c.phase + '.' + c.k);

@@ -155,21 +155,21 @@
     if ((z && z.kd_geldeingang === 'Teilzahlung') || betragOk(pm, 'v7', 'anzahlung_da') || betragOk(pm, 'v7', 'restzahlung')) return 'teilweise';
     return 'offen';
   }
-  function kontextFuer(pm, z, e, stand) {
-    var daten = {};
+  function kontextFuer(pm, z, e, stand, akte) {
+    var daten = { 'verkauf.akte.verkaufsart': (akte && akte.verkaufsart) || 'inland' };   // Sonderverkauf 12.12.2026: US-Streitkräfte → keine Zahlungseinladung
     [['bestand.zahlung.', z], ['bestand.einkauf.', e]].forEach(function (t) {
       if (t[1]) Object.keys(t[1]).forEach(function (k) { daten[t[0] + k] = t[1][k]; });
     });
     return { zahlung: stand, transportstatus: e ? e.transportstatus : undefined, daten: daten };
   }
   /** → { res (VK_AMPEL-Ergebnis), kunde, lief, stand } */
-  function berechne(pm, z, e, standAnsicht) {
+  function berechne(pm, z, e, standAnsicht, akte) {
     var stand = standAnsicht || zahlungsstandRueckfall(pm, z);   // Quelle: verkauf.v_zahlstand (Reiter Verkauf und Übersicht lesen dieselbe)
-    var res = AMP.berechne(PH, zeilenAus(pm), kontextFuer(pm, z, e, stand));
+    var res = AMP.berechne(PH, zeilenAus(pm), kontextFuer(pm, z, e, stand, akte));
     return { res: res, kunde: res.nachKey.a1_kunde, lief: res.nachKey.a1_lieferant, stand: stand };
   }
   function a1Offen(c) { return [c.kunde, c.lief].some(function (r) { return r.ampel === 'gelb' || r.ampel === 'rot'; }); }
-  function neuBerechnen() { S.calc = berechne(S.pm, S.zahlung, S.einkauf, S.zahlstand); }
+  function neuBerechnen() { S.calc = berechne(S.pm, S.zahlung, S.einkauf, S.zahlstand, S.akte); }
 
   /* ====================================================================
      Reiter registrieren
@@ -240,7 +240,7 @@
     S.akten.forEach(function (a) {
       var pm = S.pmAlle[a.id] = S.pmAlle[a.id] || {};
       dokInPm(pm, dokAlle[a.id]);
-      S.listCalc[a.id] = berechne(pm, S.zahlungAlle[a.fahrzeug_id] || null, S.einkaufAlle[a.fahrzeug_id] || null, S.zahlstandAlle[a.id]);
+      S.listCalc[a.id] = berechne(pm, S.zahlungAlle[a.fahrzeug_id] || null, S.einkaufAlle[a.fahrzeug_id] || null, S.zahlstandAlle[a.id], a);
     });
     zeichneListe();
   }
@@ -649,7 +649,9 @@
     }
     if (st === 'ok' && ownSt !== 'ok') karte.appendChild(h('div', { class: 'klein muted', text: 'Schon erledigt laut Masterliste bzw. Import.' }));
     if (p.eingabe) karte.appendChild(eingabeBlock(key, p, row, ed));
-    if (p.k === 'zahlungseinladung' && window.VK_ZE && window.VK_ZE.darfSehen(EG.rolle)) {   // Formular + Mail zum Kopieren (verkauf-zahlungseinladung.js)
+    if (p.k === 'zahlungseinladung' && S.akte && S.akte.verkaufsart === 'us_streitkraefte') {   // Sonderverkauf 12.12.2026
+      karte.appendChild(EG.banner('US-Streitkräfte: keine Zahlungseinladung. Bezahlt wird per Bankscheck an Beschaffungsstelle und Autohaus (Verkauf, Phase 3a).', 'info'));
+    } else if (p.k === 'zahlungseinladung' && window.VK_ZE && window.VK_ZE.darfSehen(EG.rolle)) {   // Formular + Mail zum Kopieren (verkauf-zahlungseinladung.js)
       karte.appendChild(h('button', { type: 'button', class: 'btn btn-primary vk-ze-knopf', text: 'Zahlungseinladung erstellen', onclick: function () { window.VK_ZE.oeffnen(S.akte, S.pm); } }));
     }
     if ((p.k === 'anzahlung_da' || p.k === 'restzahlung') && window.VK_ZB && window.VK_ZB.darfSehen(EG.rolle)) {   // Formular + Mail (verkauf-zahlungsbestaetigung.js)
