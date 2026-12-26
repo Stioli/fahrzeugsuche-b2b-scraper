@@ -1,4 +1,4 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.10, Stand 10.12.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.11, Stand 26.12.2026
    2.10: Baustein 1: „Kein Abschluss ohne Grund“ – beim direkten Bearbeiten ist der Grund Pflicht, sobald „7 nicht gekauft“ gewählt ist (Stern, Prüfung vor dem Senden);
    „sonstige Gründe“ nur über „Kontakt eintragen → Abschließen“. Beim Abschließen neue Pflichtfrage „War der Kunde vor Ort oder hatte er eine Probefahrt?“
    (nein / Besuch / Probefahrt mit Datum, vorbelegt aus dem Besuchsfeld; „nein“ steht als „Besuch: nein“ im Verlauf). Demo-Modus verhält sich gleich.
@@ -2775,12 +2775,15 @@
   /* Demo (?demo=1) für lead_senden: rein, alles nur im Speicher, nichts geht raus. Fälle stehen in lead.c9 (siehe demoC9Anfragen).
      ctx: { heute, z (Zustand), schalter, admin, lead(id), waNr(tel), fmt(ymd), stempel(), zeile(lead), kuerzel, vorname }. Fehler wie sendenFehlerLesen. */
   var C9_DEMO_VORLAGEN = [
-    ['N2', '', 'A', 'Mail-Anfrage ohne Telefonnummer'], ['N14', '', 'A', 'Anfrage außerhalb der Öffnungszeit'], ['N15', '1', 'A', 'Wunsch Besichtigung oder Probefahrt'],
+    ['N2', '', 'A', 'Mail-Anfrage ohne Telefonnummer'], ['N26', '', 'A', 'Kunde stellt mehrere Fragen'], ['N27', '', 'A', 'Anfrage mit Telefonnummer'], ['N28', '', 'A', 'Leasing'], ['N30', '', 'A', 'Frage zu Zustand, Unfall oder Historie'], ['N32', '', 'A', 'Kunde möchte oder kann nicht kommen, Kauf online'],
+    ['N14', '', 'A', 'Anfrage außerhalb der Öffnungszeit'], ['N15', '1', 'A', 'Wunsch Besichtigung oder Probefahrt'],
     ['N10', '', 'A', 'Fahrzeug verkauft'], ['N17', '', 'A', 'Händler- oder Exportanfrage'], ['N3', '', 'B', 'Tag 3, Infos gesendet, keine Reaktion'],
     ['N13', '', 'B', 'Tag 7'], ['N12', '', 'B', 'Tag 14, „Wann darf ich mich wieder melden?“'], ['N8', '', 'C', 'am selben Tag'], ['N22', '', 'C', 'nach 2 Tagen'],
     ['N23', '', 'C', 'nach 7 Tagen, Entscheidungshilfe'], ['N11a', '', 'D', 'Terminbestätigung'], ['N11b', '', 'D', 'Erinnerung am Vortag'], ['N25', 'A', 'D', 'Termin abgesagt'], ['N25', 'B', 'D', 'Termin verschoben'],
     ['N7', '', 'E', '„wie besprochen melde ich mich heute“']
   ];
+  /** Fragen am Ende der Erstantwort (Katalog v2): Schlüssel wie lead_senden, Text am Haken, Text in der Demo. */
+  var C9_FRAGEN = [['inzahlung', 'Fahrzeug in Zahlung geben?', 'Möchten Sie ein Fahrzeug in Zahlung geben?'], ['zahlungsart', 'Bar zahlen oder finanzieren?', 'Möchten Sie bar zahlen oder finanzieren?'], ['wohnort', 'Wo wohnt der Kunde?', 'In welchem Ort wohnen Sie?']];
   var C9_DOPPELT_ANREDE = 'Im Text steht oben schon eine Anrede. Die Anrede setzt die App selbst – bitte die erste Zeile löschen.';
   var C9_DOPPELT_GRUSS = 'Im Text steht am Ende schon ein Gruß oder eine Signatur. Gruß und Signatur setzt die App selbst – bitte diese Zeilen löschen.';
   function c9Demo(aktion, b, ctx) {
@@ -2888,14 +2891,22 @@
       return a === 'herr' ? 'Guten Tag Herr ' + z.name : a === 'frau' ? 'Guten Tag Frau ' + z.name : a === 'neutral' ? 'Guten Tag' : '';
     }
     function braucht(v, l) {
-      return { tage: (v.gruppe === 'A' && v.nr !== 'N10') || v.nr === 'N13' || v.nr === 'N3', termin: v.gruppe === 'D', sachantwort: v.nr === 'N2', optionen: v.nr === 'N23', vorOrt: v.nr === 'N15' && !!l };
+      return { tage: v.nr === 'N14', termin: v.gruppe === 'D', sachantwort: /^N(2|26|27|30)$/.test(v.nr), optionen: v.nr === 'N23', vorOrt: v.nr === 'N15' && !!l };
+    }
+    /** Wie lead_senden: Fragen, die der Kunde noch nicht beantwortet hat, soweit die Vorlage sie stellt. */
+    function fragen(v, z, fe) {
+      var m = v.gruppe === 'A' && !/^N(10|17)$/.test(v.nr) ? C9_FRAGEN.map(function (q) { return q[0]; }).filter(function (q) { return !(v.nr === 'N28' && q === 'zahlungsart'); }) : [];
+      return { moeglich: m, gewaehlt: Array.isArray(fe.fragen) ? fe.fragen : m.filter(function (q) { return !(q === 'zahlungsart' && z.finanzierung) && !(q === 'inzahlung' && z.inzahlung); }) };
     }
     function text(v, z, fe, l) {
       var modell = [z.hersteller, z.modell].filter(Boolean).join(' ') || 'Fahrzeug', br = braucht(v, l), t = [];
       if (l.erstantwort && l.verspaetung === 'ja') t.push('Ihre Anfrage zum ' + modell + ' (Nr. ' + (z.fahrzeugnr || '–') + ') ist bei mir liegen geblieben, das hole ich hiermit nach.');
       t.push('vielen Dank für Ihr Interesse am ' + modell + '. (Demo-Text der Vorlage ' + v.nr + (v.fassung ? ' ' + v.fassung : '') + ' – ' + v.titel + '.)');
       if (br.sachantwort) t.push(fe.sachantwort || '');
-      if (br.tage) t.push('Gerne rufe ich Sie am ' + ctx.fmt(fe.tag1 || l.tage_vorschlag[0]) + ' oder am ' + ctx.fmt(fe.tag2 || l.tage_vorschlag[1]) + ' an.');
+      if (br.tage) t.push('Gerne rufe ich Sie am ' + ctx.fmt(fe.tag1 || l.tage_vorschlag[0]) + ' an.');
+      if (v.gruppe === 'A' && v.nr !== 'N10') t.push(z.telefon ? 'Wann erreiche ich Sie am besten?' : 'Unter welcher Handynummer erreiche ich Sie?', 'Passt es Ihnen besser unter der Woche oder lieber am Wochenende?');
+      var fr = fragen(v, z, fe), fz = C9_FRAGEN.filter(function (q) { return fr.moeglich.indexOf(q[0]) >= 0 && fr.gewaehlt.indexOf(q[0]) >= 0; });
+      if (fz.length && b.kanal !== 'whatsapp') t.push('Damit ich alles für Sie vorbereiten kann:\n' + fz.map(function (q) { return '• ' + q[2]; }).join('\n'));
       if (v.gruppe === 'C' && fe.punkt) t.push(fe.punkt);
       return t.filter(Boolean).join('\n\n');
     }
@@ -2975,7 +2986,7 @@
         groesse_bytes: 30000 + anhaenge.reduce(function (s, a) { return s + a.bytes * 4 / 3; }, 0), groesse_max: 3.5 * 1024 * 1024,
         pflichtteile: pf, gesperrt: sperr.length > 0, sperrgruende: sperr, hinweise: l.hinweise.concat(weich), regel_hinweise: regel, bestaetigungen: bst,
         vorschau_hash: hash, probe: ctx.schalter === 'probe', vorlage: { nr: v.nr, fassung: v.fassung, gruppe: v.gruppe, titel: v.titel }, herkunft: herkunft,
-        text_kunde: koerper, anrede: ar + ',', gruss: 'Viele Grüße', braucht: braucht(v, l), tage: [fe.tag1 || l.tage_vorschlag[0], fe.tag2 || l.tage_vorschlag[1]],
+        text_kunde: koerper, anrede: ar + ',', gruss: 'Viele Grüße', braucht: braucht(v, l), fragen: fragen(v, z, fe), tage: [fe.tag1 || l.tage_vorschlag[0], fe.tag2 || l.tage_vorschlag[1]],
         kontrollfassung: null, naechster_kontakt: naechster, signatur_vorname_fehlt: false, stand: z.geaendert
       };
     }
@@ -3277,7 +3288,7 @@
   function nachrichtAufbauen(D, z, st, lage) {
     var zs = lage.zusatz || {};
     D.st = st; D.lage = lage; D.stand = lage.stand || z.geaendert || ''; D.schluessel = EG.uuid(); D.vorschau = null; D.wa = null;
-    D.vorlageText = ''; D.quelle = 'vorlage'; D.braucht = {}; D.zusatz = { anrede: zs.anrede || '', kundentyp: zs.kundentyp || '' }; D.haken = {};
+    D.vorlageText = ''; D.quelle = 'vorlage'; D.braucht = {}; D.fragen = null; D.fragenEigen = false; D.zusatz = { anrede: zs.anrede || '', kundentyp: zs.kundentyp || '' }; D.haken = {};
     var sec = {};
     C9_ABSCHNITTE.forEach(function (k) { sec[k] = h('section', { class: 'ld-n-ab ld-n-' + k, 'data-abschnitt': k }); });
     var probe = !!(lage.probe || st.schalter === 'probe');
@@ -3355,7 +3366,7 @@
     var typ = h('select', { id: 'ld-n-typ' }, h('option', { value: 'privat', text: 'Privatperson (Verbraucher)' }), h('option', { value: 'firma', text: 'Firma (Gewerbe)' }), h('option', { value: 'haendler', text: 'Händler oder Export' }));
     typ.value = zs.kundentyp || ((gewaehlt() || {}).nr === 'N17' ? 'haendler' : 'privat');
     var tv = c9TageVorschlag(lage.tage_vorschlag);   // E-am: Tag 2 = nächster Öffnungstag nach Tag 1, nie dasselbe Datum
-    var tag1 = h('input', { type: 'date', id: 'ld-n-tag1', value: tv[0] || '' }), tag2 = h('input', { type: 'date', id: 'ld-n-tag2', value: tv[1] || '' });
+    var tag1 = h('input', { type: 'date', id: 'ld-n-tag1', value: tv[0] || '' });
     var sach = h('textarea', { id: 'ld-n-sach', style: 'min-height:70px' }), keineSach = h('input', { type: 'checkbox', id: 'ld-n-keinesach' });
     var vorOrt = h('input', { type: 'checkbox', id: 'ld-n-vorort' }), punkt = h('input', { type: 'text', id: 'ld-n-punkt', maxLength: 300, autocomplete: 'off' });
     var opt = [['zweite_probefahrt', 'zweite Probefahrt'], ['finanzierung', 'Finanzierungsbeispiel'], ['bewertung', 'Bewertung Ihres Fahrzeugs']].map(function (o) { return [o[0], h('input', { type: 'checkbox', id: 'ld-n-o-' + o[0] }), o[1]]; });
@@ -3364,31 +3375,40 @@
     var online = h('input', { type: 'checkbox', id: 'ld-n-online' }), neuT = h('input', { type: 'datetime-local', id: 'ld-n-neutermin' });
     if (D.vor && D.vor.neuTermin) neuT.value = D.vor.neuTermin;
     var nrFalsch = h('input', { type: 'checkbox', id: 'ld-n-nrfalsch' }), fin = h('input', { type: 'checkbox', id: 'ld-n-fin' }), netto = h('input', { type: 'checkbox', id: 'ld-n-netto' });
+    var frag = C9_FRAGEN.map(function (q) { return [q[0], h('input', { type: 'checkbox', id: 'ld-n-f-' + q[0] }), q[1]]; });
     function chk(inp, text) { return h('label', { class: 'ld-check', for: inp.id }, inp, text); }
+    var fragZeilen = frag.map(function (q) { return chk(q[1], q[2]); }), finZeile = chk(fin, 'Kunde fragt nach Fahrgestellnummer oder Papieren'), nettoZeile = chk(netto, 'Kunde fragt nach Netto oder Umsatzsteuer'), keineSachZeile = chk(keineSach, 'Der Kunde hat keine Sachfrage gestellt');
     var A = {
       anrede: EG.feld('Anrede *', anr, 'Weißt du es nicht, nimm „Guten Tag,“.'), typ: EG.feld('Kunde ist *', typ),
-      tage: h('div', { class: 'zeile2' }, EG.feld('Tag 1 für Anruf oder Termin', tag1), EG.feld('Tag 2', tag2)),
-      sach: h('div', {}, EG.feld('Sachantwort auf die Kundenfragen', sach), chk(keineSach, 'Der Kunde hat keine Sachfrage gestellt')),
+      tage: EG.feld('Tag für den Anruf', tag1),
+      sach: h('div', {}, EG.feld('Sachantwort auf die Kundenfragen', sach), keineSachZeile),
+      fragen: h('fieldset', { class: 'ld-n-fs' }, h('legend', { text: 'Diese Fragen stellen' }), fragZeilen, h('p', { class: 'feld-hinweis', text: 'Angehakt ist, was der Kunde noch nicht geschrieben hat.' })),
       vorOrt: chk(vorOrt, 'Ich habe geprüft: Das Fahrzeug steht bei uns vor Ort'),
       punkt: EG.feld('Offener Punkt aus dem Gespräch (geht so an den Kunden)', punkt, 'Leer lassen, wenn es keinen gibt. Interne Notizen gehören nicht hierher.'),
       opt: h('fieldset', { class: 'ld-n-fs' }, h('legend', { text: 'Optionen (mindestens eine)' }), opt.map(function (o) { return chk(o[1], o[2]); })),
       tArt: EG.feld('Art des Termins', tArt), online: chk(online, 'Der Termin wurde online über Zeitmechanik gebucht'),
       neuT: EG.feld('Neuer Termin (Datum und Uhrzeit)', neuT), nrFalsch: chk(nrFalsch, 'Die Telefonnummer ist falsch oder nicht erreichbar'),
-      n17: h('div', {}, chk(fin, 'Kunde fragt nach Fahrgestellnummer oder Papieren'), chk(netto, 'Kunde fragt nach Netto oder Umsatzsteuer'))
+      n17: h('div', {}, finZeile, nettoZeile)
     };
-    sec.angaben.replaceChildren(h('h3', { class: 'ld-n-h', text: 'Angaben für diese Nachricht' }), A.anrede, A.typ, A.tage, A.sach, A.vorOrt, A.punkt, A.opt, A.tArt, A.online, A.neuT, A.nrFalsch, A.n17);
+    sec.angaben.replaceChildren(h('h3', { class: 'ld-n-h', text: 'Angaben für diese Nachricht' }), A.anrede, A.typ, A.tage, A.sach, A.fragen, A.vorOrt, A.punkt, A.opt, A.tArt, A.online, A.neuT, A.nrFalsch, A.n17);
     function angabenZeigen() {
       var a = gewaehlt() || {}, nr = a.nr || '', br = D.braucht || {};
       A.typ.hidden = !(lage.erstantwort && a.gruppe === 'A');
-      A.tage.hidden = !br.tage; A.sach.hidden = !br.sachantwort; A.vorOrt.hidden = !br.vorOrt; A.opt.hidden = !br.optionen;
+      A.tage.hidden = !br.tage; A.sach.hidden = !br.sachantwort && nr !== 'N26' && nr !== 'N30'; A.vorOrt.hidden = !br.vorOrt; A.opt.hidden = !br.optionen && nr !== 'N23';   // WhatsApp meldet „braucht“ nicht zurück
+     
       A.punkt.hidden = a.gruppe !== 'C'; A.tArt.hidden = a.gruppe !== 'D'; A.online.hidden = nr !== 'N11a';
-      A.neuT.hidden = !(nr === 'N25' && a.fassung === 'B'); A.nrFalsch.hidden = nr !== 'N1'; A.n17.hidden = nr !== 'N17';
+      A.neuT.hidden = !(nr === 'N25' && a.fassung === 'B'); A.nrFalsch.hidden = nr !== 'N1'; A.n17.hidden = nr !== 'N17' && nr !== 'N30'; nettoZeile.hidden = nr !== 'N17';
+      keineSachZeile.hidden = nr === 'N26' || nr === 'N30';   // diese Vorlagen gehen nie ohne Antwort raus
+      var fr = D.fragen || {}, moegl = fr.moeglich || [], gew = fr.gewaehlt || [];
+      A.fragen.hidden = kanal !== 'mail' || !moegl.length;
+      frag.forEach(function (q, i) { fragZeilen[i].hidden = moegl.indexOf(q[0]) < 0; if (!D.fragenEigen) q[1].checked = gew.indexOf(q[0]) >= 0; });
     }
     function felder() {
-      var f = { tag1: tag1.value, tag2: tag2.value, sachantwort: sach.value, keine_sachfrage: keineSach.checked, punkt: punkt.value,
+      var f = { tag1: tag1.value, sachantwort: sach.value, keine_sachfrage: keineSach.checked, punkt: punkt.value,
         optionen: opt.filter(function (o) { return o[1].checked; }).map(function (o) { return o[0]; }), vor_ort_geprueft: vorOrt.checked,
         termin_art: tArt.value, online_gebucht: online.checked, neuer_termin: neuT.value ? neuT.value.slice(0, 16) : '',
         nummer_falsch: nrFalsch.checked, fin_gefragt: fin.checked, netto_gefragt: netto.checked };
+      if (D.fragenEigen) f.fragen = frag.filter(function (q) { return q[1].checked; }).map(function (q) { return q[0]; });   // sonst entscheidet der Server aus der Anfrage
       if (D.vor && D.vor.terminId) f.termin_id = D.vor.terminId;   // Paket D: der Server verknüpft die Nachricht mit dem Termin (bestätigt, verschoben, abgesagt)
       return f;
     }
@@ -3528,7 +3548,7 @@
         await zusatzSichern();
         var v = await sendenApi('vorschau', { id: String(z.id), stand: D.stand, vorlage: { nr: a.nr, fassung: a.fassung || '' }, kanal: 'mail', felder: felder(), quelle: 'vorlage' });
         if (D.zu) return;
-        D.braucht = v.braucht || {}; D.stand = v.stand || D.stand;
+        D.braucht = v.braucht || {}; D.fragen = v.fragen || null; D.stand = v.stand || D.stand;
         D.vorlageText = v.text_kunde || '';
         if (!eigen) { text.value = D.vorlageText; D.quelle = 'vorlage'; }
         else textHinweis.textContent = 'Dein geänderter Text bleibt stehen. Bitte prüfen, ob Tage und Angaben noch passen.';
@@ -3757,13 +3777,14 @@
       if (!mail) waZeigen();
     }
     sel.addEventListener('change', function () {
-      D.braucht = {}; if (text.value === D.vorlageText) { text.value = ''; D.vorlageText = ''; }
+      D.braucht = {}; D.fragen = null; D.fragenEigen = false; if (text.value === D.vorlageText) { text.value = ''; D.vorlageText = ''; }
       if (!D.zusatz.kundentyp) typ.value = (gewaehlt() || {}).nr === 'N17' ? 'haendler' : (typ.value === 'haendler' ? 'privat' : typ.value);   // R1-13
       alleNeu();
     });
     anr.addEventListener('change', function () { vorschauVerwerfen(); textSpaeter(); });
     typ.addEventListener('change', function () { vorschauVerwerfen(); textSpaeter(); });
-    [tag1, tag2, sach, keineSach, vorOrt, punkt, tArt, online, neuT, nrFalsch, fin, netto].concat(opt.map(function (o) { return o[1]; })).forEach(function (el) {
+    frag.forEach(function (q) { q[1].addEventListener('change', function () { D.fragenEigen = true; vorschauVerwerfen(); if (text.value === D.vorlageText) textSpaeter(); else textHinweis.textContent = 'Dein geänderter Text bleibt stehen. Die Fragen bitte dort selbst ändern.'; }); });
+    [tag1, sach, keineSach, vorOrt, punkt, tArt, online, neuT, nrFalsch, fin, netto].concat(opt.map(function (o) { return o[1]; })).forEach(function (el) {
       el.addEventListener('change', function () { vorschauVerwerfen(); if (text.value === D.vorlageText) textSpaeter(); else if (kanal === 'whatsapp') waSpaeter(); });
     });
 
