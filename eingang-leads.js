@@ -1,4 +1,5 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.11, Stand 26.12.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.12, Stand 26.12.2026
+   2.12: Stil der Erstantworten (26.12.2026): Hinweis zur Verspätung nur noch für WhatsApp, Wohnort nicht vorbelegt, Vorlage N33 (Finanzierung und Inzahlungnahme) in der Demo.
    2.10: Baustein 1: „Kein Abschluss ohne Grund“ – beim direkten Bearbeiten ist der Grund Pflicht, sobald „7 nicht gekauft“ gewählt ist (Stern, Prüfung vor dem Senden);
    „sonstige Gründe“ nur über „Kontakt eintragen → Abschließen“. Beim Abschließen neue Pflichtfrage „War der Kunde vor Ort oder hatte er eine Probefahrt?“
    (nein / Besuch / Probefahrt mit Datum, vorbelegt aus dem Besuchsfeld; „nein“ steht als „Besuch: nein“ im Verlauf). Demo-Modus verhält sich gleich.
@@ -2775,7 +2776,7 @@
   /* Demo (?demo=1) für lead_senden: rein, alles nur im Speicher, nichts geht raus. Fälle stehen in lead.c9 (siehe demoC9Anfragen).
      ctx: { heute, z (Zustand), schalter, admin, lead(id), waNr(tel), fmt(ymd), stempel(), zeile(lead), kuerzel, vorname }. Fehler wie sendenFehlerLesen. */
   var C9_DEMO_VORLAGEN = [
-    ['N2', '', 'A', 'Mail-Anfrage ohne Telefonnummer'], ['N26', '', 'A', 'Kunde stellt mehrere Fragen'], ['N27', '', 'A', 'Anfrage mit Telefonnummer'], ['N28', '', 'A', 'Leasing'], ['N30', '', 'A', 'Frage zu Zustand, Unfall oder Historie'], ['N32', '', 'A', 'Kunde möchte oder kann nicht kommen, Kauf online'],
+    ['N2', '', 'A', 'Mail-Anfrage ohne Telefonnummer'], ['N26', '', 'A', 'Kunde stellt mehrere Fragen'], ['N27', '', 'A', 'Anfrage mit Telefonnummer'], ['N28', '', 'A', 'Leasing'], ['N30', '', 'A', 'Frage zu Zustand, Unfall oder Historie'], ['N32', '', 'A', 'Kunde möchte oder kann nicht kommen, Kauf online'], ['N33', '', 'A', 'Finanzierung und Inzahlungnahme'],
     ['N14', '', 'A', 'Anfrage außerhalb der Öffnungszeit'], ['N15', '1', 'A', 'Wunsch Besichtigung oder Probefahrt'],
     ['N10', '', 'A', 'Fahrzeug verkauft'], ['N17', '', 'A', 'Händler- oder Exportanfrage'], ['N3', '', 'B', 'Tag 3, Infos gesendet, keine Reaktion'],
     ['N13', '', 'B', 'Tag 7'], ['N12', '', 'B', 'Tag 14, „Wann darf ich mich wieder melden?“'], ['N8', '', 'C', 'am selben Tag'], ['N22', '', 'C', 'nach 2 Tagen'],
@@ -2895,18 +2896,18 @@
     }
     /** Wie lead_senden: Fragen, die der Kunde noch nicht beantwortet hat, soweit die Vorlage sie stellt. */
     function fragen(v, z, fe) {
-      var m = v.gruppe === 'A' && !/^N(10|17)$/.test(v.nr) ? C9_FRAGEN.map(function (q) { return q[0]; }).filter(function (q) { return !(v.nr === 'N28' && q === 'zahlungsart'); }) : [];
-      return { moeglich: m, gewaehlt: Array.isArray(fe.fragen) ? fe.fragen : m.filter(function (q) { return !(q === 'zahlungsart' && z.finanzierung) && !(q === 'inzahlung' && z.inzahlung); }) };
+      var m = v.gruppe === 'A' && !/^N(10|17)$/.test(v.nr) ? C9_FRAGEN.map(function (q) { return q[0]; }).filter(function (q) { return !(v.nr === 'N28' && q === 'zahlungsart') && !(v.nr === 'N33' && q !== 'wohnort'); }) : [];
+      return { moeglich: m, gewaehlt: Array.isArray(fe.fragen) ? fe.fragen : m.filter(function (q) { return q !== 'wohnort' && !(q === 'zahlungsart' && z.finanzierung) && !(q === 'inzahlung' && z.inzahlung); }) };
     }
     function text(v, z, fe, l) {
       var modell = [z.hersteller, z.modell].filter(Boolean).join(' ') || 'Fahrzeug', br = braucht(v, l), t = [];
-      if (l.erstantwort && l.verspaetung === 'ja') t.push('Ihre Anfrage zum ' + modell + ' (Nr. ' + (z.fahrzeugnr || '–') + ') ist bei mir liegen geblieben, das hole ich hiermit nach.');
+      if (b.kanal === 'whatsapp' && l.erstantwort && l.verspaetung === 'ja') t.push('Ihre Anfrage zum ' + modell + ' (Nr. ' + (z.fahrzeugnr || '–') + ') ist bei mir liegen geblieben, das hole ich hiermit nach.');
       t.push('vielen Dank für Ihr Interesse am ' + modell + '. (Demo-Text der Vorlage ' + v.nr + (v.fassung ? ' ' + v.fassung : '') + ' – ' + v.titel + '.)');
       if (br.sachantwort) t.push(fe.sachantwort || '');
       if (br.tage) t.push('Gerne rufe ich Sie am ' + ctx.fmt(fe.tag1 || l.tage_vorschlag[0]) + ' an.');
-      if (v.gruppe === 'A' && v.nr !== 'N10') t.push(z.telefon ? 'Wann erreiche ich Sie am besten?' : 'Unter welcher Handynummer erreiche ich Sie?', 'Passt es Ihnen besser unter der Woche oder lieber am Wochenende?');
+      if (v.gruppe === 'A' && v.nr !== 'N10') t.push('Dazu laden wir Sie herzlich zu uns nach Stuttgart ein. Passt es Ihnen besser unter der Woche oder lieber am Wochenende?', z.telefon ? 'Wann erreiche ich Sie am besten?' : 'Schicken Sie mir einfach Ihre Telefonnummer.');
       var fr = fragen(v, z, fe), fz = C9_FRAGEN.filter(function (q) { return fr.moeglich.indexOf(q[0]) >= 0 && fr.gewaehlt.indexOf(q[0]) >= 0; });
-      if (fz.length && b.kanal !== 'whatsapp') t.push('Damit ich alles für Sie vorbereiten kann:\n' + fz.map(function (q) { return '• ' + q[2]; }).join('\n'));
+      if (fz.length && b.kanal !== 'whatsapp') t.push('Damit wir alles für Sie vorbereiten können:\n' + fz.map(function (q) { return '• ' + q[2]; }).join('\n'));
       if (v.gruppe === 'C' && fe.punkt) t.push(fe.punkt);
       return t.filter(Boolean).join('\n\n');
     }
@@ -2953,13 +2954,11 @@
         doppelt(koerper).forEach(function (x) { sperr.push(x); });
         if (/rabatt|nachlass|reserv/i.test(koerper)) regel.push('Der Text spricht von Rabatt, Nachlass oder Reservieren. Ein Nachlass darf weder zugesagt noch angedeutet werden (nur der Chef entscheidet).');
       }
-      if (erst && l.verspaetung === 'ja' && !/liegen geblieben/.test(koerper)) weich.push('Verspätungs-Satz fehlt (E32).');
       var pf = [];
       if (erst) {
         pf.push({ teil: 'Signatur', status: 'ok', grund: 'mit deinem Vornamen' }, { teil: 'Datenschutz-Satz', status: 'ok', grund: '' },
           { teil: 'EU-Mitteilung', status: zs.kundentyp === 'privat' ? 'ok' : 'entfaellt', grund: zs.kundentyp === 'privat' ? 'Privatperson: Bild im Anhang' : 'nur bei Privatperson' },
           { teil: 'Fahrzeugbild mit Link', status: l.fahrzeug.bild ? 'ok' : 'entfaellt', grund: l.fahrzeug.bild ? '' : 'Auf der Fahrzeugseite ist kein Bild: die Mail geht ohne Bild, mit Link.' });
-        if (l.verspaetung === 'ja') pf.push({ teil: 'Verspätungs-Satz', status: /liegen geblieben/.test(koerper) ? 'ok' : 'fehlt', grund: 'Anfrage älter als 24 Stunden (E32)' });
         if (f === 'verkauft' && v.nr !== 'N10') { pf.push({ teil: 'Fahrzeugstand geprüft', status: 'fehlt', grund: 'Das Fahrzeug ist nicht mehr im Bestand. Vorschlag: N10.' }); sperr.push('Das Fahrzeug ist nicht mehr im Bestand. Vorschlag: N10.'); }
         else pf.push({ teil: 'Fahrzeugstand geprüft', status: 'ok', grund: f === 'verkauft' ? 'nicht mehr im Bestand (Fahrzeugseite)' : 'Nachtlauf und Fahrzeugseite' });
       } else pf.push({ teil: 'Fahrzeugstand geprüft', status: 'entfaellt', grund: 'Folgemail (ohne Link und Bild)' });
@@ -3327,7 +3326,7 @@
     if (vs) lageTeile.push(h('p', { class: 'ld-n-lagezeile' }, h('b', { text: 'Vorschlag: ' }), h('span', { text: vs.nr + (vs.fassung ? ' ' + vs.fassung : '') + ' · ' + (vs.titel || '') })));
     if (lage.erstantwort && lage.verspaetung === 'ja') {
       var alt = z.anfrage ? Math.max(1, Math.round((new Date(heuteBerlin()) - new Date(z.anfrage)) / 86400000)) : 0;
-      lageTeile.push(h('p', { class: 'feld-hinweis', text: 'Anfrage ist ' + (alt ? alt + (alt === 1 ? ' Tag' : ' Tage') : 'über 24 Stunden') + ' alt: Der Satz zur Verspätung ist eingesetzt (E32).' }));
+      lageTeile.push(h('p', { class: 'feld-hinweis', text: 'Anfrage ist ' + (alt ? alt + (alt === 1 ? ' Tag' : ' Tage') : 'über 24 Stunden') + ' alt. In der Mail steht nur der Dank, per WhatsApp ist der Satz zur Verspätung eingesetzt (E32).' }));
     }
     if (!ersteFrei && (lage.lage === 'gesperrt' || (lage.sperren || []).length)) {   // R1-3: Widerspruch – nur der Sperrtext, kein Weg drumherum
       lageTeile.push(c9Kasten('Für diese Anfrage geht gerade keine Nachricht raus. Die Gründe stehen oben.', 'info'));
