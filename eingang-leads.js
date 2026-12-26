@@ -1,4 +1,5 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.12, Stand 26.12.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.13, Stand 26.12.2026
+   2.13: Anredezeile im Nachrichten-Fenster frei änderbar (anrede_text); Name hinter „|“ ist die Firma, nicht der Nachname; Vorlage N34 (kein passendes Fahrzeug im Haus) in der Demo.
    2.12: Stil der Erstantworten (26.12.2026): Hinweis zur Verspätung nur noch für WhatsApp, Wohnort nicht vorbelegt, Vorlage N33 (Finanzierung und Inzahlungnahme) in der Demo.
    2.10: Baustein 1: „Kein Abschluss ohne Grund“ – beim direkten Bearbeiten ist der Grund Pflicht, sobald „7 nicht gekauft“ gewählt ist (Stern, Prüfung vor dem Senden);
    „sonstige Gründe“ nur über „Kontakt eintragen → Abschließen“. Beim Abschließen neue Pflichtfrage „War der Kunde vor Ort oder hatte er eine Probefahrt?“
@@ -2776,7 +2777,7 @@
   /* Demo (?demo=1) für lead_senden: rein, alles nur im Speicher, nichts geht raus. Fälle stehen in lead.c9 (siehe demoC9Anfragen).
      ctx: { heute, z (Zustand), schalter, admin, lead(id), waNr(tel), fmt(ymd), stempel(), zeile(lead), kuerzel, vorname }. Fehler wie sendenFehlerLesen. */
   var C9_DEMO_VORLAGEN = [
-    ['N2', '', 'A', 'Mail-Anfrage ohne Telefonnummer'], ['N26', '', 'A', 'Kunde stellt mehrere Fragen'], ['N27', '', 'A', 'Anfrage mit Telefonnummer'], ['N28', '', 'A', 'Leasing'], ['N30', '', 'A', 'Frage zu Zustand, Unfall oder Historie'], ['N32', '', 'A', 'Kunde möchte oder kann nicht kommen, Kauf online'], ['N33', '', 'A', 'Finanzierung und Inzahlungnahme'],
+    ['N2', '', 'A', 'Mail-Anfrage ohne Telefonnummer'], ['N26', '', 'A', 'Kunde stellt mehrere Fragen'], ['N27', '', 'A', 'Anfrage mit Telefonnummer'], ['N28', '', 'A', 'Leasing'], ['N30', '', 'A', 'Frage zu Zustand, Unfall oder Historie'], ['N32', '', 'A', 'Kunde möchte oder kann nicht kommen, Kauf online'], ['N33', '', 'A', 'Finanzierung und Inzahlungnahme'], ['N34', '', 'A', 'Kein passendes Fahrzeug im Haus'],
     ['N14', '', 'A', 'Anfrage außerhalb der Öffnungszeit'], ['N15', '1', 'A', 'Wunsch Besichtigung oder Probefahrt'],
     ['N10', '', 'A', 'Fahrzeug verkauft'], ['N17', '', 'A', 'Händler- oder Exportanfrage'], ['N3', '', 'B', 'Tag 3, Infos gesendet, keine Reaktion'],
     ['N13', '', 'B', 'Tag 7'], ['N12', '', 'B', 'Tag 14, „Wann darf ich mich wieder melden?“'], ['N8', '', 'C', 'am selben Tag'], ['N22', '', 'C', 'nach 2 Tagen'],
@@ -2868,6 +2869,7 @@
         else if (f === 'aelter5') grund = 'Anfrage ist älter als 5 Tage: keine freigegebene Vorlage (E32). Bitte mit Claude oder dem Skill antworten.';
         else if (f === 'ruhend' && v[2] === 'B') grund = 'Ruhend: Laut Regel (E107) schreiben wir von uns aus nicht mehr.';
         else if (v[0] === 'N10' && f !== 'verkauft') grund = 'N10 nur, wenn das Fahrzeug nicht mehr im Bestand ist.';
+        else if (v[0] === 'N34' && z.fahrzeugnr) grund = 'N34 nur, wenn in der Anfrage keine Fahrzeugnummer steht.';
         else if (v[0] === 'N17' && zs.kundentyp !== 'haendler') grund = 'N17 – nur bei Händler oder Export.';
         else if (v[0] === 'N8') grund = 'N8 passt nur am Tag des Besuchs. Vorschlag: N22.';
         else if (v[0] === 'N11b' && f !== 'termin_morgen') grund = 'Erinnerung nur am Vortag des Termins.';
@@ -2888,6 +2890,8 @@
       };
     }
     function anrede(z) {
+      var frei = String((b.felder || {}).anrede_text || '').replace(/\s+/g, ' ').trim().replace(/,$/, '');
+      if (frei) return frei;
       var a = (z.zusatz || {}).anrede;
       return a === 'herr' ? 'Guten Tag Herr ' + z.name : a === 'frau' ? 'Guten Tag Frau ' + z.name : a === 'neutral' ? 'Guten Tag' : '';
     }
@@ -2896,7 +2900,7 @@
     }
     /** Wie lead_senden: Fragen, die der Kunde noch nicht beantwortet hat, soweit die Vorlage sie stellt. */
     function fragen(v, z, fe) {
-      var m = v.gruppe === 'A' && !/^N(10|17)$/.test(v.nr) ? C9_FRAGEN.map(function (q) { return q[0]; }).filter(function (q) { return !(v.nr === 'N28' && q === 'zahlungsart') && !(v.nr === 'N33' && q !== 'wohnort'); }) : [];
+      var m = v.gruppe === 'A' && !/^N(10|17|34)$/.test(v.nr) ? C9_FRAGEN.map(function (q) { return q[0]; }).filter(function (q) { return !(v.nr === 'N28' && q === 'zahlungsart') && !(v.nr === 'N33' && q !== 'wohnort'); }) : [];
       return { moeglich: m, gewaehlt: Array.isArray(fe.fragen) ? fe.fragen : m.filter(function (q) { return q !== 'wohnort' && !(q === 'zahlungsart' && z.finanzierung) && !(q === 'inzahlung' && z.inzahlung); }) };
     }
     function text(v, z, fe, l) {
@@ -2905,7 +2909,7 @@
       t.push('vielen Dank für Ihr Interesse am ' + modell + '. (Demo-Text der Vorlage ' + v.nr + (v.fassung ? ' ' + v.fassung : '') + ' – ' + v.titel + '.)');
       if (br.sachantwort) t.push(fe.sachantwort || '');
       if (br.tage) t.push('Gerne rufe ich Sie am ' + ctx.fmt(fe.tag1 || l.tage_vorschlag[0]) + ' an.');
-      if (v.gruppe === 'A' && v.nr !== 'N10') t.push('Dazu laden wir Sie herzlich zu uns nach Stuttgart ein. Passt es Ihnen besser unter der Woche oder lieber am Wochenende?', z.telefon ? 'Wann erreiche ich Sie am besten?' : 'Schicken Sie mir einfach Ihre Telefonnummer.');
+      if (v.gruppe === 'A' && v.nr !== 'N10' && v.nr !== 'N34') t.push('Dazu laden wir Sie herzlich zu uns nach Stuttgart ein. Passt es Ihnen besser unter der Woche oder lieber am Wochenende?', z.telefon ? 'Wann erreiche ich Sie am besten?' : 'Schicken Sie mir einfach Ihre Telefonnummer.');
       var fr = fragen(v, z, fe), fz = C9_FRAGEN.filter(function (q) { return fr.moeglich.indexOf(q[0]) >= 0 && fr.gewaehlt.indexOf(q[0]) >= 0; });
       if (fz.length && b.kanal !== 'whatsapp') t.push('Damit wir alles für Sie vorbereiten können:\n' + fz.map(function (q) { return '• ' + q[2]; }).join('\n'));
       if (v.gruppe === 'C' && fe.punkt) t.push(fe.punkt);
@@ -2945,7 +2949,7 @@
       var erst = l.erstantwort && v.gruppe === 'A', sperr = [], regel = [], weich = [];
       if (!v.erlaubt) sperr.push(v.grund);
       if (!z.email) sperr.push('Die Anfrage hat keine eindeutige Mailadresse.');
-      if (!zs.anrede) sperr.push('Bitte die Anrede wählen.');
+      if (!anrede(z)) sperr.push('Bitte die Anrede wählen.');
       if (erst && !zs.kundentyp) sperr.push('Bitte wählen, ob der Kunde Privatperson, Firma oder Händler ist.');
       if (braucht(v, l).sachantwort && !fe.sachantwort && fe.keine_sachfrage !== true) sperr.push('Bitte die Sachantwort schreiben oder „Der Kunde hat keine Sachfrage gestellt“ ankreuzen.');
       if (v.nr === 'N23' && !(fe.optionen || []).length) sperr.push('N23 braucht mindestens eine Option.');
@@ -3287,7 +3291,7 @@
   function nachrichtAufbauen(D, z, st, lage) {
     var zs = lage.zusatz || {};
     D.st = st; D.lage = lage; D.stand = lage.stand || z.geaendert || ''; D.schluessel = EG.uuid(); D.vorschau = null; D.wa = null;
-    D.vorlageText = ''; D.quelle = 'vorlage'; D.braucht = {}; D.fragen = null; D.fragenEigen = false; D.zusatz = { anrede: zs.anrede || '', kundentyp: zs.kundentyp || '' }; D.haken = {};
+    D.vorlageText = ''; D.quelle = 'vorlage'; D.braucht = {}; D.fragen = null; D.fragenEigen = false; D.anredeEigen = false; D.zusatz = { anrede: zs.anrede || '', kundentyp: zs.kundentyp || '' }; D.haken = {};
     var sec = {};
     C9_ABSCHNITTE.forEach(function (k) { sec[k] = h('section', { class: 'ld-n-ab ld-n-' + k, 'data-abschnitt': k }); });
     var probe = !!(lage.probe || st.schalter === 'probe');
@@ -3362,6 +3366,7 @@
     // 4. Angaben für diese Nachricht
     var anr = h('select', { id: 'ld-n-anrede' }, h('option', { value: '', text: 'bitte wählen' }), h('option', { value: 'herr', text: 'Herr' }), h('option', { value: 'frau', text: 'Frau' }), h('option', { value: 'neutral', text: '„Guten Tag,“ (ohne Namen)' }));
     anr.value = zs.anrede || zs.anrede_vorschlag || '';
+    var anrText = h('input', { type: 'text', id: 'ld-n-anredetext', maxLength: 80, autocomplete: 'off' });   // 26.12.2026: die Anredezeile ist frei änderbar
     var typ = h('select', { id: 'ld-n-typ' }, h('option', { value: 'privat', text: 'Privatperson (Verbraucher)' }), h('option', { value: 'firma', text: 'Firma (Gewerbe)' }), h('option', { value: 'haendler', text: 'Händler oder Export' }));
     typ.value = zs.kundentyp || ((gewaehlt() || {}).nr === 'N17' ? 'haendler' : 'privat');
     var tv = c9TageVorschlag(lage.tage_vorschlag);   // E-am: Tag 2 = nächster Öffnungstag nach Tag 1, nie dasselbe Datum
@@ -3377,8 +3382,9 @@
     var frag = C9_FRAGEN.map(function (q) { return [q[0], h('input', { type: 'checkbox', id: 'ld-n-f-' + q[0] }), q[1]]; });
     function chk(inp, text) { return h('label', { class: 'ld-check', for: inp.id }, inp, text); }
     var fragZeilen = frag.map(function (q) { return chk(q[1], q[2]); }), finZeile = chk(fin, 'Kunde fragt nach Fahrgestellnummer oder Papieren'), nettoZeile = chk(netto, 'Kunde fragt nach Netto oder Umsatzsteuer'), keineSachZeile = chk(keineSach, 'Der Kunde hat keine Sachfrage gestellt');
+    var anrTextFeld = EG.feld('So steht die Anrede in der Mail', anrText, 'Du kannst sie frei ändern. Leer lassen heißt: automatisch.');   // bei WhatsApp steht die Anrede im Text selbst
     var A = {
-      anrede: EG.feld('Anrede *', anr, 'Weißt du es nicht, nimm „Guten Tag,“.'), typ: EG.feld('Kunde ist *', typ),
+      anrede: h('div', {}, EG.feld('Anrede *', anr, 'Weißt du es nicht, nimm „Guten Tag,“.'), anrTextFeld), typ: EG.feld('Kunde ist *', typ),
       tage: EG.feld('Tag für den Anruf', tag1),
       sach: h('div', {}, EG.feld('Sachantwort auf die Kundenfragen', sach), keineSachZeile),
       fragen: h('fieldset', { class: 'ld-n-fs' }, h('legend', { text: 'Diese Fragen stellen' }), fragZeilen, h('p', { class: 'feld-hinweis', text: 'Angehakt ist, was der Kunde noch nicht geschrieben hat.' })),
@@ -3392,6 +3398,7 @@
     sec.angaben.replaceChildren(h('h3', { class: 'ld-n-h', text: 'Angaben für diese Nachricht' }), A.anrede, A.typ, A.tage, A.sach, A.fragen, A.vorOrt, A.punkt, A.opt, A.tArt, A.online, A.neuT, A.nrFalsch, A.n17);
     function angabenZeigen() {
       var a = gewaehlt() || {}, nr = a.nr || '', br = D.braucht || {};
+      anrTextFeld.hidden = kanal !== 'mail';
       A.typ.hidden = !(lage.erstantwort && a.gruppe === 'A');
       A.tage.hidden = !br.tage; A.sach.hidden = !br.sachantwort && nr !== 'N26' && nr !== 'N30'; A.vorOrt.hidden = !br.vorOrt; A.opt.hidden = !br.optionen && nr !== 'N23';   // WhatsApp meldet „braucht“ nicht zurück
      
@@ -3407,6 +3414,7 @@
         optionen: opt.filter(function (o) { return o[1].checked; }).map(function (o) { return o[0]; }), vor_ort_geprueft: vorOrt.checked,
         termin_art: tArt.value, online_gebucht: online.checked, neuer_termin: neuT.value ? neuT.value.slice(0, 16) : '',
         nummer_falsch: nrFalsch.checked, fin_gefragt: fin.checked, netto_gefragt: netto.checked };
+      if (D.anredeEigen && anrText.value.trim()) f.anrede_text = anrText.value.trim();   // sonst setzt der Server Anrede und Nachname
       if (D.fragenEigen) f.fragen = frag.filter(function (q) { return q[1].checked; }).map(function (q) { return q[0]; });   // sonst entscheidet der Server aus der Anfrage
       if (D.vor && D.vor.terminId) f.termin_id = D.vor.terminId;   // Paket D: der Server verknüpft die Nachricht mit dem Termin (bestätigt, verschoben, abgesagt)
       return f;
@@ -3506,7 +3514,7 @@
     /** R1-13: Gesendet – Vorlage, Kanal, Text und Anhänge sind fest, nur noch „Fertig“. */
     function gesendetSperren() {
       D.gesendet = true;
-      sel.disabled = true; kRadios.mail.disabled = true; kRadios.whatsapp.disabled = true; text.readOnly = true; datei.disabled = true; vKnopf.disabled = true;
+      sel.disabled = true; kRadios.mail.disabled = true; kRadios.whatsapp.disabled = true; text.readOnly = true; anrText.readOnly = true; datei.disabled = true; vKnopf.disabled = true;
       sec.ki.hidden = true;
       sendenPruefen();
     }
@@ -3549,6 +3557,7 @@
         if (D.zu) return;
         D.braucht = v.braucht || {}; D.fragen = v.fragen || null; D.stand = v.stand || D.stand;
         D.vorlageText = v.text_kunde || '';
+        if (!D.anredeEigen) anrText.value = v.anrede || '';
         if (!eigen) { text.value = D.vorlageText; D.quelle = 'vorlage'; }
         else textHinweis.textContent = 'Dein geänderter Text bleibt stehen. Bitte prüfen, ob Tage und Angaben noch passen.';
         angabenZeigen();
@@ -3573,7 +3582,7 @@
     }
     async function vorschauAnsehen() {
       if (!gewaehlt() || D.gesendet) return;
-      if (!anr.value) { anr.focus(); vFehler.replaceChildren(c9Fehler('Bitte die Anrede wählen.')); return; }
+      if (!anr.value && !(D.anredeEigen && anrText.value.trim())) { anr.focus(); vFehler.replaceChildren(c9Fehler('Bitte die Anrede wählen.')); return; }
       vKnopf.disabled = true; vLauf.textContent = 'Die Vorschau wird gebaut …'; vFehler.replaceChildren(); ergebnis.replaceChildren();
       try {
         await zusatzSichern();
@@ -3780,7 +3789,9 @@
       if (!D.zusatz.kundentyp) typ.value = (gewaehlt() || {}).nr === 'N17' ? 'haendler' : (typ.value === 'haendler' ? 'privat' : typ.value);   // R1-13
       alleNeu();
     });
-    anr.addEventListener('change', function () { vorschauVerwerfen(); textSpaeter(); });
+    anr.addEventListener('change', function () { D.anredeEigen = false; anrText.value = ''; vorschauVerwerfen(); textSpaeter(); });   // neue Auswahl: Anrede wieder automatisch
+    anrText.addEventListener('input', function () { D.anredeEigen = anrText.value.trim() !== ''; vorschauVerwerfen(); });
+    anrText.addEventListener('change', function () { if (!D.anredeEigen) textSpaeter(); });   // geleert: automatische Anrede wieder anzeigen
     typ.addEventListener('change', function () { vorschauVerwerfen(); textSpaeter(); });
     frag.forEach(function (q) { q[1].addEventListener('change', function () { D.fragenEigen = true; vorschauVerwerfen(); if (text.value === D.vorlageText) textSpaeter(); else textHinweis.textContent = 'Dein geänderter Text bleibt stehen. Die Fragen bitte dort selbst ändern.'; }); });
     [tag1, sach, keineSach, vorOrt, punkt, tArt, online, neuT, nrFalsch, fin, netto].concat(opt.map(function (o) { return o[1]; })).forEach(function (el) {
@@ -4410,6 +4421,9 @@ var WA_LESER = (function () {
 function nameTeilen(voll        )                   {
   voll = (voll || "").replace(/\s+/g, " ").replace(/^[ .,;]+|[ .,;]+$/g, "");
   if (!voll) return ["", ""];
+  // "Thomas Muster | Segelschule Musterstadt": hinter dem Strich steht die Firma, nicht der Nachname (26.12.2026)
+  const vorStrich = voll.split(/[|•]/)[0].replace(/[ .,;]+$/, "");
+  if (/\p{L}{2}/u.test(vorStrich)) voll = vorStrich;
   const teile = voll.split(" ");
   if (teile.length === 1) return ["", teile[0]]; // nur ein Wort -> Nachname/Title
   return [teile.slice(0, -1).join(" "), teile[teile.length - 1]];
