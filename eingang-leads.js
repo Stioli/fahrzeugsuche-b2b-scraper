@@ -1,4 +1,5 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.15, Stand 27.12.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.16, Stand 27.12.2026
+   2.16: N36 nennt die Adresse mit Postleitzahl.
    2.15: Vorlage N36 (Terminvorschlag, Fahrzeug kommt später) mit den Feldern „Terminvorschlag“ und „Fahrzeug voraussichtlich verfügbar“.
    2.14: Kundenantworten stehen in „Heute dran“ ganz oben (auch bei späterem Termin, höchstens 30 Tage alt) und tragen die Marke „Antwort da“.
    Benachrichtigungen: die App zeigt, ob sie auf DIESEM Gerät eingeschaltet sind; kommt eine Meldung, lädt die offene Liste sofort neu.
@@ -2805,7 +2806,7 @@
   }
   function c9DemoN36(modell, z, fe) {
     var t = [z.inzahlung ? 'schauen uns Ihr Fahrzeug in Ruhe an' : '', z.finanzierung ? 'rechnen Ihnen die Finanzierung aus' : ''].filter(Boolean);
-    return ['vielen Dank für Ihre schnelle Rückmeldung! Gern nehme ich mir Zeit für Sie.', 'Mein Vorschlag: ' + c9VorschlagText(fe.termin_vorschlag) + ' bei uns im Emerholzweg 5 in Stuttgart.',
+    return ['vielen Dank für Ihre schnelle Rückmeldung! Gern nehme ich mir Zeit für Sie.', 'Mein Vorschlag: ' + c9VorschlagText(fe.termin_vorschlag) + ' bei uns im Emerholzweg 5 in 70439 Stuttgart.',
       'Der ' + modell + ' ist voraussichtlich ' + (fe.verfuegbar_ab || '[Verfügbar]') + ' verfügbar. Bei unserem Termin können wir aber schon alles Wichtige besprechen' + (t.length ? ': Wir ' + t.join(' und ') : '') + '.' + (z.inzahlung ? ' Bringen Sie dafür bitte auch den Fahrzeugschein mit.' : ''),
       'Rufen Sie mich gern an: 0711 80 60 94 18. ' + (z.telefon ? 'Oder schreiben Sie mir, wann ich Sie am besten erreiche.' : 'Oder schicken Sie mir einfach Ihre Telefonnummer, dann melde ich mich bei Ihnen.'), 'Ich freue mich auf Sie!'].join('\n\n');
   }
