@@ -1,4 +1,5 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.17, Stand 27.12.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.18, Stand 27.12.2026
+   2.18: Anlagen einer Anfrage kommen aus dem privaten Speicher der App (crm.lead_anhaenge_lesen, Bucket lead-anhaenge) statt aus SharePoint.
    2.17: Link aus „Terminerinnerung freigeben“ (#anfragen&id=…&nachricht=N11b&termin=…) öffnet die Anfrage mit dem Nachrichten-Fenster und vorgewählter N11b. Gesendet wird nur per Klick.
    Terminbestätigung N11a: neuer Pflicht-Haken „Ich habe geklärt, ob das Fahrzeug zum Termin vor Ort ist …“ (Text vom Server).
    2.16: N36 nennt die Adresse mit Postleitzahl.
@@ -883,6 +884,46 @@
     return h('div', { class: 'ld-zs' }, kopf, koerper);
   }
 
+  /* ---------- Anlagen einer Anfrage (privater Speicher, Link gilt 10 Minuten) ---------- */
+  var ANLAGEN_BUCKET = 'lead-anhaenge', anlagenMerker = {};
+  function anlagenLesen(id) {
+    if (EG.demo) return Promise.resolve([{ name: 'Muster-Inzahlungnahme.pdf', bytes: 412000, pfad: '' }]);
+    if (!anlagenMerker[id]) {
+      anlagenMerker[id] = Promise.resolve(EG.sb.schema('crm').rpc('lead_anhaenge_lesen', { p_nr: Number(id) }))
+        .then(function (r) { if (r.error) throw r.error; return Array.isArray(r.data) ? r.data : []; });
+      anlagenMerker[id].catch(function () { delete anlagenMerker[id]; });   // nach einem Fehler neu versuchen
+    }
+    return anlagenMerker[id];
+  }
+  async function anlageOeffnen(a) {
+    if (EG.demo) { EG.toast('Demo: hier öffnet sich die Datei.'); return; }
+    var w = null;
+    try { w = window.open('', '_blank'); } catch (e) { w = null; }   // vor dem Warten öffnen, sonst sperrt der Browser das Fenster
+    try {
+      var r = await EG.sb.storage.from(ANLAGEN_BUCKET).createSignedUrl(a.pfad, 600);
+      if (r.error) throw r.error;
+      if (w) { try { w.opener = null; } catch (e) { /* egal */ } w.location.href = r.data.signedUrl; } else window.open(r.data.signedUrl, '_blank', 'noopener');
+    } catch (err) { if (w) w.close(); EG.toast('Die Datei konnte nicht geöffnet werden. Bitte noch einmal versuchen.', 'fehler'); }
+  }
+  function anlagenZeile(z) {
+    var box = h('div', { class: 'ld-zeile ld-tel ld-anlagen' });
+    function laden() {
+      box.replaceChildren('Anlagen werden geladen …');
+      anlagenLesen(z.id).then(function (l) {
+        if (!l.length) { box.replaceChildren('Anlagen vorhanden, Datei fehlt in der App'); return; }
+        var teile = [l.length === 1 ? 'Anlage: ' : 'Anlagen: '];
+        l.forEach(function (a, i) {
+          if (i) teile.push(' · ');
+          teile.push(h('a', { href: '#', text: a.name + (a.bytes ? ' (' + c9Groesse(a.bytes) + ')' : ''), onclick: function (e) { e.preventDefault(); anlageOeffnen(a); } }));
+        });
+        box.replaceChildren.apply(box, teile);
+      }).catch(function () {
+        box.replaceChildren('Anlagen konnten nicht geladen werden. ', h('a', { href: '#', text: 'Noch einmal', onclick: function (e) { e.preventDefault(); laden(); } }));
+      });
+    }
+    laden();
+    return box;
+  }
   function karte(z, hell) {
     var fzg = [z.hersteller, z.modell].filter(Boolean).join(' ') || 'Fahrzeug unbekannt';
     var fzgEl = z.fahrzeugnr
@@ -906,8 +947,7 @@
       wa && !c9KanalGesperrt(z, 'whatsapp') ? h('a', { class: 'ld-wa', href: 'https://wa.me/' + wa, target: '_blank', rel: 'noopener', text: 'WhatsApp', 'aria-label': 'WhatsApp an ' + z.telefon, onclick: function () { anrufMerken(z.id, { ergebnis: 'geschrieben', kanal: 'whatsapp' }); } }) : null) : null;
     var mail = z.email ? h('div', { class: 'ld-zeile ld-tel' }, '✉ ', c9KanalGesperrt(z, 'mail') ? h('span', { text: z.email + (alleAus ? ' (kein Kontakt gewünscht)' : ' (keine Mails gewünscht)') })
       : h('a', { href: 'mailto:' + z.email, text: z.email })) : null;
-    var anlagen = z.anlagen ? h('div', { class: 'ld-zeile ld-tel' },
-      /^https:\/\//i.test(String(z.sp_url || '')) ? h('a', { href: z.sp_url, target: '_blank', rel: 'noopener', text: 'Anlagen in SharePoint' }) : 'Anlagen vorhanden (in SharePoint, Link fehlt)') : null;
+    var anlagen = z.anlagen ? anlagenZeile(z) : null;
     // Kontaktblock: nur belegte Zeilen
     var kv = [];
     function kvZeile(name, wert) { kv.push(h('dt', { text: name }), h('dd', {}, wert)); }
