@@ -1,4 +1,6 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.16, Stand 27.12.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.17, Stand 27.12.2026
+   2.17: Link aus „Terminerinnerung freigeben“ (#anfragen&id=…&nachricht=N11b&termin=…) öffnet die Anfrage mit dem Nachrichten-Fenster und vorgewählter N11b. Gesendet wird nur per Klick.
+   Terminbestätigung N11a: neuer Pflicht-Haken „Ich habe geklärt, ob das Fahrzeug zum Termin vor Ort ist …“ (Text vom Server).
    2.16: N36 nennt die Adresse mit Postleitzahl.
    2.15: Vorlage N36 (Terminvorschlag, Fahrzeug kommt später) mit den Feldern „Terminvorschlag“ und „Fahrzeug voraussichtlich verfügbar“.
    2.14: Kundenantworten stehen in „Heute dran“ ganz oben (auch bei späterem Termin, höchstens 30 Tage alt) und tragen die Marke „Antwort da“.
@@ -78,16 +80,23 @@
     hinweisEl: null, chipEls: [],
     kopf: null, kopfKnoepfe: [], fEls: {}, dtKnoepfe: [], resetEl: null, dbT: null,
     waehlen: false, waehl: {}, sammelEl: null, sammelLaeuft: false, rankEl: null, rankBody: null, rankOffen: null, chkAlle: null, zuteilLaeuft: {},
-    offenId: null, bekannt: null, timer: null, laedt: false, letzte: 0,
+    offenId: null, offenNachricht: null, bekannt: null, timer: null, laedt: false, letzte: 0,
     pushMsg: null, pushHier: null, swRegistriert: false, visHook: false, anrufTimer: null, anrufLaeuft: false,
     sendenSt: null, sperreIds: {}, antwortBox: null, antworten: null, antwOffen: false   // Paket C9: Status lead_senden, Sperr-Ids (N3), „Antworten zum Prüfen“
   };
 
+  /** Link einer Meldung lesen: { id, nachricht }. nachricht nur bei &nachricht=N11b&termin=<Id> (Terminerinnerung freigeben), sonst null. */
+  function linkLesen(url) {
+    var m = /#(?:anfragen|leads)&id=(\d+)/.exec(url || '');
+    if (!m) return null;
+    var n = /&nachricht=(N11b)(?:&|$)/.exec(url), t = /&termin=([\w-]{1,40})(?:&|$)/.exec(url);
+    return { id: m[1], nachricht: n && t ? { id: m[1], vorlage: n[1], terminId: t[1] } : null };
+  }
   // Aus einem Push-Link (#anfragen&id=123 oder alt #leads&id=123) den Lead merken und den Reiter vorwählen.
   (function hashLesen() {
-    var m = /^#(?:anfragen|leads)&id=(\d+)/.exec(location.hash || '');
+    var m = linkLesen(location.hash);
     if (!m) return;
-    S.offenId = m[1];
+    S.offenId = m.id; S.offenNachricht = m.nachricht;
     try { localStorage.setItem('eg_tab', 'anfragen'); } catch (e) { /* privater Modus */ }
   })();
 
@@ -661,8 +670,8 @@
   }
   EG.testPopup = testPopup;
   /** Reiter „Anfragen“ zeigen und (optional) einen bestimmten Lead hervorheben. */
-  function oeffneLead(id) {
-    S.offenId = id || null;
+  function oeffneLead(id, nachricht) {
+    S.offenId = id || null; S.offenNachricht = nachricht || null;
     EG.zeigeTab('anfragen');
   }
 
@@ -1668,6 +1677,20 @@
     fuelleZeilen();
     var k = S.box.querySelector('.ld-reihe[data-id="' + z.id + '"]');
     if (k) k.scrollIntoView({ block: 'center' });
+    var n = S.offenNachricht; S.offenNachricht = null;
+    if (n && n.id === String(z.id)) nachrichtAusLink(z, n);
+  }
+  /** „Terminerinnerung freigeben“: Nachrichten-Fenster mit N11b zum Termin öffnen. Gesendet wird erst per Klick auf „Jetzt senden“. */
+  async function nachrichtAusLink(z, n) {
+    // Der Link gilt einmal: beim Neuladen der Seite soll das Fenster nicht wieder aufgehen
+    if (/&nachricht=/.test(location.hash || '')) try { history.replaceState(null, '', location.pathname + location.search + '#anfragen&id=' + z.id); } catch (e) { /* nur Komfort */ }
+    var t;
+    try { t = ((await sendenApi('termine_liste', { id: String(z.id) })).termine || []).filter(function (x) { return x.id === n.terminId; })[0]; }
+    catch (err) { EG.toast('Der Termin ist gerade nicht lesbar: ' + err.message, 'fehler'); return; }
+    if (!t || !tdAktiv(t) || Date.parse(t.beginn) <= Date.now()) { EG.toast('Dieser Termin ist abgesagt oder schon vorbei. Es ist keine Erinnerung nötig.', 'fehler'); return; }
+    if (t.erinnert_am) { EG.toast('Der Kunde ist schon an diesen Termin erinnert.', 'ok'); return; }
+    if (document.querySelector('.dlg-ueber')) { EG.toast('Bitte erst das offene Fenster schließen und dann den Link noch einmal öffnen.', 'fehler'); return; }
+    dlgNachricht(z, { vorlage: n.vorlage, fassung: '', terminId: t.id, terminArt: t.art, nurDiese: true });
   }
   async function ladeEinzelnen(id) {
     try { var r = await api('lead', { id: id }); S.alle.push(r.lead); S.offenId = id; zeichnen(); }
@@ -3002,7 +3025,7 @@
       if (erst) bst.push({ schluessel: 'gelesen', text: 'Ich habe die Kundenanfrage gelesen. Jede Frage des Kunden ist im Text beantwortet oder ans Telefon verwiesen.' });
       if (anh.length) bst.push({ schluessel: 'anhaenge_geprueft', text: 'Ich habe die Anhänge geöffnet und geprüft: richtiger Kunde, richtiges Fahrzeug, Zahlen passen zur Mail.' });
       if (regel.length || weich.length) bst.push({ schluessel: 'hinweise_gelesen', text: 'Hinweise gelesen' });
-      if (v.nr === 'N11a') bst.push({ schluessel: 'vor_ort_geklaert', text: 'Steht das Fahrzeug vor Ort? Ich habe es geklärt.' });
+      if (v.nr === 'N11a') bst.push({ schluessel: 'vor_ort_geklaert', text: 'Ich habe geklärt, ob das Fahrzeug zum Termin vor Ort ist. Falls nicht, weiß der Kunde Bescheid.' });
       var an = ctx.schalter === 'probe' ? 'test@beispiel.example' : z.email, ar = anrede(z) || 'Guten Tag', bild = erst && l.fahrzeug.bild ? bildUrl('#E3E9F2', 'Demo-Fahrzeugbild') : null;
       var html = '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1A2333;margin:16px}img{max-width:100%;height:auto}</style></head><body>'
         + '<p>' + esc(ar) + ',</p>' + koerper.split(/\n{2,}/).map(function (p) { return '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>'; }).join('')
@@ -3355,6 +3378,12 @@
     if (D.vor && D.vor.vorlage) {   // Paket D: Vorlage vorbelegen (N11a, N25, N8, N9), nur wenn erlaubt
       var vw = auswahl.filter(function (a) { return a.nr === D.vor.vorlage && (a.fassung || '') === (D.vor.fassung || '') && a.erlaubt; })[0];
       if (vw) sel.value = schl(vw);
+      else if (D.vor.nurDiese) {   // aus „Terminerinnerung freigeben“: nie stillschweigend eine andere Vorlage vorwählen
+        var vg = auswahl.filter(function (a) { return a.nr === D.vor.vorlage; })[0];
+        if (vs) sel.insertBefore(h('option', { value: '', text: 'bitte Vorlage wählen' }), sel.firstChild);
+        sel.value = '';
+        sec.sperren.appendChild(c9Kasten('Die Terminerinnerung (' + D.vor.vorlage + ') ist gerade nicht möglich: ' + ((vg && vg.grund) || 'passt nicht zur Lage') + ' Bitte den Kunden anrufen.', 'warn'));
+      }
     }
     function gewaehlt() { return auswahl.filter(function (a) { return schl(a) === sel.value && a.erlaubt; })[0] || null; }
     var lageTeile = [h('p', { class: 'ld-n-lagezeile' }, h('b', { text: 'Lage: ' }), h('span', { text: c9LageText(lage.lage_text) }))];
@@ -4089,7 +4118,7 @@
     navigator.serviceWorker.addEventListener('message', function (ev) {
       var d = ev.data || {};
       if (d.typ === 'lead-neu') { S.alleAm = 0; laden(true); }   // Push ist da: gleich nachsehen, das Pop-up kommt aus laden()
-      if (d.typ === 'lead-oeffnen') { var m = /id=(\d+)/.exec(d.url || ''); oeffneLead(m ? m[1] : null); }
+      if (d.typ === 'lead-oeffnen') { var m = linkLesen(d.url); oeffneLead(m ? m.id : null, m ? m.nachricht : null); }
     });
   }
   function init() {
