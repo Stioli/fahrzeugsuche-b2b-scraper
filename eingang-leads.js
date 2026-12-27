@@ -1,4 +1,6 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.13, Stand 26.12.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.14, Stand 27.12.2026
+   2.14: Kundenantworten stehen in „Heute dran“ ganz oben (auch bei späterem Termin, höchstens 30 Tage alt) und tragen die Marke „Antwort da“.
+   Benachrichtigungen: die App zeigt, ob sie auf DIESEM Gerät eingeschaltet sind; kommt eine Meldung, lädt die offene Liste sofort neu.
    2.13: Anredezeile im Nachrichten-Fenster frei änderbar (anrede_text); Name hinter „|“ ist die Firma, nicht der Nachname; Vorlage N34 (kein passendes Fahrzeug im Haus) in der Demo.
    2.12: Stil der Erstantworten (26.12.2026): Hinweis zur Verspätung nur noch für WhatsApp, Wohnort nicht vorbelegt, Vorlage N33 (Finanzierung und Inzahlungnahme) in der Demo.
    2.10: Baustein 1: „Kein Abschluss ohne Grund“ – beim direkten Bearbeiten ist der Grund Pflicht, sobald „7 nicht gekauft“ gewählt ist (Stern, Prüfung vor dem Senden);
@@ -75,7 +77,7 @@
     kopf: null, kopfKnoepfe: [], fEls: {}, dtKnoepfe: [], resetEl: null, dbT: null,
     waehlen: false, waehl: {}, sammelEl: null, sammelLaeuft: false, rankEl: null, rankBody: null, rankOffen: null, chkAlle: null, zuteilLaeuft: {},
     offenId: null, bekannt: null, timer: null, laedt: false, letzte: 0,
-    pushMsg: null, swRegistriert: false, visHook: false, anrufTimer: null, anrufLaeuft: false,
+    pushMsg: null, pushHier: null, swRegistriert: false, visHook: false, anrufTimer: null, anrufLaeuft: false,
     sendenSt: null, sperreIds: {}, antwortBox: null, antworten: null, antwOffen: false   // Paket C9: Status lead_senden, Sperr-Ids (N3), „Antworten zum Prüfen“
   };
 
@@ -103,6 +105,7 @@
     + '.ld-tabelle{background:#fff;border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--schatten);overflow:hidden}'
     /* Raster am PC: neun Spalten, genau die in SPALTEN (Anfrage | Name | Fahrzeug | Verk. | Status | Letzter Kontakt | Besprochen | Wie weiter | Nächster Kontakt) */
     + '.ld-reihe{display:grid;grid-template-columns:var(--ld-chk,) 66px minmax(0,1.3fr) minmax(0,1.2fr) 92px 142px 72px minmax(0,1.25fr) minmax(118px,.8fr) 86px;align-items:center;gap:8px;width:100%;min-height:48px;padding:6px 12px;border:0;border-top:1px solid var(--border);border-left:6px solid transparent;background:#fff;font-family:var(--font-body);font-size:14px;color:var(--ink);text-align:left;cursor:pointer}'
+    + '.ld-reihe.antw{background:var(--gold-bg);border-left-color:var(--gold)}'
     + '.ld-reihe:hover,.ld-reihe:focus-visible{background:#F4F8FD}'
     + '.ld-reihe > span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
     + '.ld-reihe.rot{border-left-color:var(--rot-text)}'
@@ -940,7 +943,7 @@
   /** Schnellfilter oben (Reihenfolge fest): außer „Alle“ immer nur offene Anfragen.
       Heute dran = neu, oder nächster Kontakt heute bzw. höchstens 30 Tage überfällig. Alt = über 30 Tage überfällig. */
   var SCHNELL = [
-    ['heute', 'Heute dran', function (z, t) { return !istZu(z) && (istNeu(z, t) || (!!z.wiedervorlage && z.wiedervorlage <= t && z.wiedervorlage >= ymdPlus(t, -30)) || termineOhneEintragDa(z, t)); }],   // Paket D: Termin ohne Eintrag am Folgetag
+    ['heute', 'Heute dran', function (z, t) { return !istZu(z) && (istNeu(z, t) || antwortFrisch(z, t) || (!!z.wiedervorlage && z.wiedervorlage <= t && z.wiedervorlage >= ymdPlus(t, -30)) || termineOhneEintragDa(z, t)); }],   // Paket D: Termin ohne Eintrag am Folgetag
     ['termin_heute', 'Termine heute', function (z, t) { return !istZu(z) && termineVon(z).some(function (x) { return tdAktiv(x) && tdImBereich(x, t, 'heute'); }); }],
     ['termin_morgen', 'Termine morgen', function (z, t) { return !istZu(z) && termineVon(z).some(function (x) { return tdAktiv(x) && tdImBereich(x, t, 'morgen'); }); }],
     ['termin_woche', 'Termine Woche', function (z, t) { return !istZu(z) && termineVon(z).some(function (x) { return tdAktiv(x) && tdImBereich(x, t, 'woche'); }); }],
@@ -1015,9 +1018,17 @@
   function neusteZuerst(a, b) {
     return String(b.anfrage || '').localeCompare(String(a.anfrage || '')) || (Number(b.id) - Number(a.id));
   }
-  /** „Heute dran“: erst Neues (neueste zuerst), dann Überfälliges (ältester Termin zuerst), dann heute Fälliges. */
+  /** Offene Kundenantwort (noch kein eigener Kontakt danach), höchstens 30 Tage alt. Ohne Datum gilt sie als frisch. */
+  function antwortFrisch(z, t) {
+    if (istZu(z) || !c9AntwortDa(z)) return false;
+    var e = (Array.isArray(z.kontakte) ? z.kontakte : []).filter(function (x) { return x && x.art === 'system' && C9_ANTWORT_RE.test(String(x.text || '')); })[0];
+    return !e || !e.datum || e.datum >= ymdPlus(t, -30);
+  }
+  /** „Heute dran“: erst Kundenantworten, dann Neues (neueste zuerst), dann Überfälliges (ältester Termin zuerst), dann heute Fälliges. */
   function heuteSortierung(t) {
-    function rang(z) { return istNeu(z, t) ? 0 : (z.wiedervorlage && z.wiedervorlage < t ? 1 : 2); }
+    var antw = new Map();   // je Anfrage nur einmal prüfen, der Verlauf kann lang sein
+    function antwort(z) { if (!antw.has(z)) antw.set(z, antwortFrisch(z, t)); return antw.get(z); }
+    function rang(z) { return antwort(z) ? -1 : istNeu(z, t) ? 0 : (z.wiedervorlage && z.wiedervorlage < t ? 1 : 2); }
     return function (a, b) {
       var ra = rang(a), rb = rang(b);
       if (ra !== rb) return ra - rb;
@@ -1045,7 +1056,8 @@
     var nz = !zugeteilt(z), verkText = nz ? 'nicht zugeteilt' : z.verkaeufer;
     var herk = [z.herkunft, z.ueber].filter(Boolean).join(' · ');
     var besprochen = flach(z.besprochen), schritt = flach(z.naechster_schritt);
-    var kannMir = kannZuteilen(z);
+    var kannMir = kannZuteilen(z), antw = antwortFrisch(z, t);
+    function antwortPill() { var p = EG.pill('Antwort da', 'gold'); p.title = 'Der Kunde hat geantwortet, die Antwort steht im Verlauf'; return p; }
     function zelle(klasse, text, titel) { return h('span', { class: 'ld-c-x ' + klasse + (text ? '' : ' muted'), text: text || '–', title: titel || text || '' }); }
     function statusPill() {
       var p = EG.pill(z.status || 'ohne', istTermin(z) ? 'gruen' : (zu ? 'grau' : ''));
@@ -1078,7 +1090,7 @@
     });
     function umschalten() { S.auf = S.auf === z.id ? null : z.id; fuelleZeilen(); }
     var row = h('div', {
-      role: 'listitem', tabindex: '0', class: 'ld-reihe' + (rot ? ' rot' : '') + (zu ? ' zu' : '') + (S.auf === z.id ? ' auf' : '') + (gewaehlt ? ' gew' : ''),
+      role: 'listitem', tabindex: '0', class: 'ld-reihe' + (antw ? ' antw' : '') + (rot ? ' rot' : '') + (zu ? ' zu' : '') + (S.auf === z.id ? ' auf' : '') + (gewaehlt ? ' gew' : ''),
       'data-id': z.id, 'aria-expanded': S.auf === z.id ? 'true' : 'false',
       onclick: umschalten,
       onkeydown: function (ev) { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === ev.currentTarget) { ev.preventDefault(); umschalten(); } }
@@ -1089,7 +1101,7 @@
         h('span', { class: 'ld-l1' },
           h('strong', { text: vollerName(z) || '(ohne Name)' }),
           bittePruefen(z) ? ' ' : null, bittePruefen(z) ? EG.pill('prüfen', 'gold') : null),
-        h('span', { class: 'ld-sub', text: herk || '–' })),
+        h('span', { class: 'ld-sub' }, antw ? antwortPill() : null, antw ? ' ' : null, herk || '–')),
       h('span', { class: 'ld-c-x ld-c-fzg', title: [fzg, z.fahrzeugnr].filter(Boolean).join(' · ') },
         h('span', { class: 'ld-l1', text: fzg }),
         h('span', { class: 'ld-sub' }, z.fahrzeugnr || (marken.length ? '' : '–'), marken)),
@@ -1101,7 +1113,7 @@
       zelle('ld-c-ww', schritt, z.naechster_schritt),
       h('span', { class: 'ld-c-x ld-c-wv' }, wvMarke(z)),
       // nur am Handy sichtbar
-      h('span', { class: 'ld-m ld-m-rechts' }, statusPill(), z.wiedervorlage ? wvMarke(z) : null, kannMir ? mirKnopf() : null),
+      h('span', { class: 'ld-m ld-m-rechts' }, antw ? antwortPill() : null, statusPill(), z.wiedervorlage ? wvMarke(z) : null, kannMir ? mirKnopf() : null),
       h('span', { class: 'ld-m ld-m-fzg', text: [fzg, verkText, z.inzahlungnahme ? 'IZ' : '', z.finanzierung ? 'Fin' : ''].filter(Boolean).join(' · ') }),
       letzt);
     return row;
@@ -3968,16 +3980,31 @@
   }
   function istIos() { return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
   function istInstalliert() { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+  function istHandy() { return istIos() || /Android/i.test(navigator.userAgent); }
+  /** Ist DIESES Gerät angemeldet? S.pushHier = true/false, null = nicht feststellbar (dann gilt nur die Zahl je Konto). */
+  async function pushHierPruefen() {
+    if (EG.demo) return;
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { S.pushHier = null; return; }
+      var sub = await (await swBereit()).pushManager.getSubscription();
+      S.pushHier = !!sub && Notification.permission === 'granted';
+    } catch (e) { S.pushHier = null; }
+    pushInfo();
+  }
   /** pushInfo(text, istFehler) setzt eine Meldung; pushInfo() zeichnet den Standardzustand. */
   function pushInfo(text, fehler) {
     if (text !== undefined) S.pushMsg = text ? { text: text, fehler: !!fehler } : null;
     var pb = document.getElementById('ld-b-push');
-    if (pb) pb.classList.toggle('ld-m-aus', !!(S.me && S.me.push_abos > 0));   // nur am Handy: schon angemeldet → kein Knopf
+    if (pb) pb.classList.toggle('ld-m-aus', !!(S.me && S.me.push_abos > 0) && S.pushHier !== false);   // nur am Handy: schon angemeldet → kein Knopf
     var el = document.getElementById('ld-push-info'); if (!el) return;
     el.replaceChildren();
     if (S.pushMsg) { el.appendChild(EG.banner(S.pushMsg.text, S.pushMsg.fehler ? 'fehler' : 'ok')); return; }
     var me = S.me;
-    if (me && me.push_abos > 0) {
+    if (me && me.push_abos > 0 && S.pushHier === false) {
+      el.appendChild(EG.banner([
+        'Auf diesem Gerät sind noch keine Benachrichtigungen eingeschaltet (auf diesem Konto: ' + me.push_abos + ' anderes Gerät/andere Geräte). ',
+        h('button', { type: 'button', class: 'linklike', text: 'Hier einschalten', onclick: function () { pushEinschalten().catch(EG.fehler); } })], 'warn'));
+    } else if (me && me.push_abos > 0) {
       el.appendChild(EG.banner([
         'Benachrichtigungen sind auf diesem Konto eingeschaltet (' + me.push_abos + ' Gerät/e). ',
         h('button', { type: 'button', class: 'linklike', text: 'Testnachricht senden', onclick: pushTest })], 'ok'));
@@ -3994,7 +4021,7 @@
   async function pushTest() {
     try {
       var r = await api('push_test');
-      pushInfo(r.gesendet ? 'Testnachricht ist unterwegs.' : 'Kein Gerät erreicht' + (r.hinweis ? ' (' + r.hinweis + ')' : '') + '.', !r.gesendet);
+      pushInfo(r.gesendet ? 'Testnachricht ist unterwegs.' + (istHandy() ? '' : ' Kommt nichts an: Windows-Einstellungen → System → Benachrichtigungen öffnen und dort den Browser (Chrome oder Edge) einschalten.') : 'Kein Gerät erreicht' + (r.hinweis ? ' (' + r.hinweis + ')' : '') + '.', !r.gesendet);
     } catch (e) { pushInfo(e.message, true); }
   }
   function swBereit() {
@@ -4016,13 +4043,14 @@
       if (!pub && S.me.rolle === 'admin') { var vi = await api('vapid_init'); pub = vi.pub; S.me.vapid_public = pub; }
       if (!pub) { pushInfo('Die Benachrichtigung ist serverseitig noch nicht eingerichtet (Admin muss einmal starten).', true); return; }
       var perm = await Notification.requestPermission();
-      if (perm !== 'granted') { pushInfo('Benachrichtigungen wurden im Browser nicht erlaubt.', true); return; }
+      if (perm !== 'granted') { pushInfo('Benachrichtigungen wurden im Browser nicht erlaubt. Zum Ändern links neben der Internetadresse auf das Symbol klicken, „Benachrichtigungen“ auf „Zulassen“ stellen und die Seite neu laden.', true); return; }
       var reg = await swBereit();
       var sub = await reg.pushManager.getSubscription();
       if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uZuBytes(pub) });
       var j = sub.toJSON();
       await api('push_abo', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
-      S.me.push_abos = Math.max(1, S.me.push_abos || 0);
+      S.me.push_abos = (S.me.push_abos || 0) + (S.pushHier === true ? 0 : 1);
+      S.pushHier = true;
       EG.toast('Benachrichtigungen sind eingeschaltet.', 'ok');
       pushInfo(null);
       pushInfo();
@@ -4038,7 +4066,7 @@
     navigator.serviceWorker.register('sw.js').catch(function () { /* sw.js fehlt: nur kein Push */ });
     navigator.serviceWorker.addEventListener('message', function (ev) {
       var d = ev.data || {};
-      if (d.typ === 'lead-neu') laden(true);   // Push ist da: gleich nachsehen, das Pop-up kommt aus laden()
+      if (d.typ === 'lead-neu') { S.alleAm = 0; laden(true); }   // Push ist da: gleich nachsehen, das Pop-up kommt aus laden()
       if (d.typ === 'lead-oeffnen') { var m = /id=(\d+)/.exec(d.url || ''); oeffneLead(m ? m[1] : null); }
     });
   }
@@ -4049,7 +4077,7 @@
       try {
         S.me = await api('me');
         if (S.me.kuerzel) S.f.nurMeine = lsGet(LS_MEINE) === '1';   // „Nur meine“ merkt sich der Browser
-        swRegistrieren(); return true;
+        swRegistrieren(); pushHierPruefen(); return true;
       }
       catch (e) { S.initFehler = e; return false; }
       finally { S.initP = null; }
