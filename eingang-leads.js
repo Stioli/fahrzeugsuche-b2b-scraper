@@ -1,4 +1,6 @@
-/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.18, Stand 27.12.2026
+/* Stieber-App – Reiter „Anfragen“ (Leads), Version 2.19, Stand 01.01.2027
+   2.19: Die Liste hat am PC einen eigenen Rollbereich (.ld-roll): Kopf- und Filterzeile bleiben stehen, nur die Anfragen rollen. Das Ranking der Verkäufer
+   steht nicht mehr über der Liste, sondern öffnet sich über den Knopf „Ranking Verkäufer“ unter „WhatsApp-Anfrage erfassen“.
    2.18: Anlagen einer Anfrage kommen aus dem privaten Speicher der App (crm.lead_anhaenge_lesen, Bucket lead-anhaenge) statt aus SharePoint.
    2.17: Link aus „Terminerinnerung freigeben“ (#anfragen&id=…&nachricht=N11b&termin=…) öffnet die Anfrage mit dem Nachrichten-Fenster und vorgewählter N11b. Gesendet wird nur per Klick.
    Terminbestätigung N11a: neuer Pflicht-Haken „Ich habe geklärt, ob das Fahrzeug zum Termin vor Ort ist …“ (Text vom Server).
@@ -56,7 +58,7 @@
    Baut auf window.EG aus eingang-core.js auf (EG.h, EG.dialog, EG.onTab …).
    Diese Datei enthält KEINE Schlüssel, Listen-IDs oder Kundendaten. Es wird nie automatisch gesendet:
    WhatsApp und Mail öffnen sich nur als Entwurf bzw. als leerer Chat (wa.me / mailto).
-   Im Browser (localStorage) steht nur: der Schalter „Nur meine“, ob das Ranking aufgeklappt ist, sowie Anfrage-ID und Uhrzeit des letzten Anrufs.
+   Im Browser (localStorage) steht nur: der Schalter „Nur meine“ sowie Anfrage-ID und Uhrzeit des letzten Anrufs.
    Demo (?demo=1): keine Netzaufrufe, einundzwanzig erfundene Anfragen, Aktionen wirken nur im Speicher. */
 (function () {
   'use strict';
@@ -65,7 +67,6 @@
   var h = EG.h;
 
   var LS_MEINE = 'eg_anfragen_nur_meine';      // '1' = nur eigene und nicht zugeteilte Anfragen
-  var LS_RANK = 'eg_anfragen_ranking';         // '1' = Ranking aufgeklappt, '0' = eingeklappt
   var LS_ANRUF = 'eg_anfragen_anruf';          // { id, t, vor? }: Anfrage, bei der zuletzt auf Telefon/WhatsApp getippt wurde
   var ANRUF_MS = 30 * 60 * 1000;               // so lange gilt der Merker
   var ANRUF_WARTE_MS = 3000;                   // bleibt die Seite so lange sichtbar (PC), öffnet sich das Fenster gleich
@@ -80,7 +81,7 @@
     f: { schnell: 'heute', suche: '', felder: {}, offen: false, nurMeine: false, sortK: null, sortR: 'auf' }, auf: null, max: 100, box: null, zahlEl: null,
     hinweisEl: null, chipEls: [],
     kopf: null, kopfKnoepfe: [], fEls: {}, dtKnoepfe: [], resetEl: null, dbT: null,
-    waehlen: false, waehl: {}, sammelEl: null, sammelLaeuft: false, rankEl: null, rankBody: null, rankOffen: null, chkAlle: null, zuteilLaeuft: {},
+    waehlen: false, waehl: {}, sammelEl: null, sammelLaeuft: false, rankBody: null, roll: null, chkAlle: null, zuteilLaeuft: {},
     offenId: null, offenNachricht: null, bekannt: null, timer: null, laedt: false, letzte: 0,
     pushMsg: null, pushHier: null, swRegistriert: false, visHook: false, anrufTimer: null, anrufLaeuft: false,
     sendenSt: null, sperreIds: {}, antwortBox: null, antworten: null, antwOffen: false   // Paket C9: Status lead_senden, Sperr-Ids (N3), „Antworten zum Prüfen“
@@ -106,7 +107,10 @@
      ==================================================================== */
   var CSS = ''
     + '.ld-leiste{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}'
-    + '.ld-leiste-oben,.ld-leiste-unten{display:contents}'
+    /* PC: links „+ Neue Anfrage“ und „WhatsApp-Anfrage erfassen“, darunter das Ranking; rechts daneben die übrigen Knöpfe */
+    + '.ld-leiste{align-items:flex-start}'
+    + '.ld-leiste-oben{display:grid;grid-template-columns:auto auto;gap:8px}.ld-leiste-oben > .ld-rankknopf{grid-column:2}'
+    + '.ld-leiste-unten{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 320px}'
     + '.ld-zahl:empty{display:none}'
     + '.ld-suche{margin:0 0 10px}'
     + '.ld-feldfilter{background:#fff;border:1px solid var(--border);border-radius:14px;margin:0 0 12px}'
@@ -154,10 +158,12 @@
     +   '.ld-reihe > .ld-m-letzt{grid-area:l;margin-top:2px;font-size:13px;color:var(--sub)}}'
     /* ---------- Version 2.2: Kopf mit Filtern, Sammelzuteilung, Ranking ---------- */
     + '.ld-waehlen{--ld-chk:26px}'
-    + '.ld-kopfbox{position:sticky;top:var(--ld-top,52px);z-index:20;background:#fff;border:1px solid var(--border);border-bottom:0;border-radius:var(--radius) var(--radius) 0 0;box-shadow:0 3px 8px rgba(26,35,51,.06)}'
-    + '.ld-tabelle.ld-mitkopf{border-top:0;border-radius:0 0 var(--radius) var(--radius)}'
-    + '@media (max-width:899px){.ld-tabelle.ld-mitkopf{border-top:1px solid var(--border);border-radius:var(--radius)}}'
-    + '.ld-kopfbox .ld-kopfreihe{border-radius:var(--radius) var(--radius) 0 0}'
+    /* Eigener Rollbereich (ab 900 px): höchstens so hoch wie der Platz unter der festen Reiterleiste (--tabs-h aus eingang-core.js).
+       min-height: das Datumsfenster der Filterzeile hat auch bei leerer Liste Platz. */
+    + '.ld-roll{background:#fff;border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--schatten);overflow-x:hidden;overflow-y:auto;min-height:330px;max-height:max(330px,calc(100vh - var(--tabs-h,52px) - 24px));scroll-padding-top:100px;scroll-margin-top:calc(var(--tabs-h,52px) + 10px)}'
+    + '.ld-kopfbox{position:sticky;top:0;z-index:20;background:#fff;box-shadow:0 3px 8px rgba(26,35,51,.06)}'
+    + '.ld-roll > .ld-tabelle{border:0;border-radius:0;box-shadow:none;overflow:visible}'
+    + '@media (max-width:899px){.ld-roll{min-height:0;max-height:none;overflow:hidden}}'
     + '.ld-th{display:block;width:100%;background:none;border:0;padding:2px 0;margin:0;font:inherit;color:inherit;text-align:left;cursor:pointer;line-height:1.15;border-radius:6px}'
     + '.ld-th:hover{color:var(--blau-dark)}'
     + '.ld-th[data-sort]{color:var(--blau-dark)}'
@@ -189,10 +195,9 @@
     + '.ld-sammel select{width:auto;min-width:110px;min-height:40px}'
     + '.ld-sammel .btn{min-height:40px;font-size:15px;padding:0 14px}'
     + '.ld-sammel .btn-primary{font-size:16px}'
-    + '.ld-rank{background:#fff;border:1px solid var(--border);border-radius:14px;margin:0 0 12px}'
-    + '.ld-rank > summary{cursor:pointer;min-height:48px;display:flex;align-items:center;gap:8px;padding:0 14px;font-weight:700}'
-    + '.ld-rank-hinweis{font-weight:400;font-size:13px;color:var(--sub)}'
-    + '.ld-rank-wrap{overflow-x:auto;padding:0 14px 12px}'
+    + '.dlg.ld-rank-dlg{max-width:1000px}'
+    + '.ld-rank-hinweis{font-size:14px;color:var(--sub);margin:0 0 8px}'
+    + '.ld-rank-wrap{overflow-x:auto;padding:0 0 12px}'
     + '.ld-rank table{width:100%;border-collapse:collapse;font-size:14px;min-width:680px}'
     + '.ld-rank th{padding:6px 8px;text-align:right;font-size:12px;font-weight:700;letter-spacing:.03em;color:var(--sub);border-bottom:1px solid var(--border);white-space:normal;line-height:1.15;vertical-align:bottom}'
     + '.ld-rank td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}'
@@ -201,7 +206,7 @@
     + '.ld-rank tr.platz1 td{background:var(--gold-bg);font-weight:600}'
     + '.ld-rank tr.rest td{color:var(--sub)}'
     + '.ld-rank tr:last-child td{border-bottom:0}'
-    + '.ld-rank td .linklike{min-height:32px;padding:0;font-weight:700;text-decoration:none;font-size:14px}'
+    + '.ld-rank td .linklike{min-height:32px;padding:0;text-align:left;font-weight:700;text-decoration:none;font-size:14px}'
     + '.ld-rank td .linklike[aria-pressed=true]{background:var(--blau);color:#fff;border-radius:8px;padding:0 8px}'
     + '.ld-rank td.warn{color:var(--rot-text);font-weight:700}'
     + '.ld-kl{display:block;margin:0 0 6px;font-size:15px;font-weight:600}'
@@ -271,15 +276,15 @@
     + '.ld-zs-wer{color:var(--sub)}'
     + '.ld-zs-text{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}'
     /* Version 2.3, Handy (unter 900 px): Reihenfolge im Reiter per CSS-order. Oben „+ Neue Anfrage“, dann Suche, Schnellfilter, Zähler, Liste;
-       Aktualisieren, Benachrichtigungen, Test-Pop-up, Push-Hinweis, Ranking und „Filter nach Feldern“ darunter. Das Ranking wird zu Karten (kein Seitwärtsrollen). */
+       Aktualisieren, Benachrichtigungen, Test-Pop-up, Push-Hinweis und „Filter nach Feldern“ darunter. Das Ranking (Dialog) wird zu Karten (kein Seitwärtsrollen). */
     + '@media (max-width:899px){.ld-root{display:flex;flex-direction:column}.ld-root > *{min-width:0}'
     +   '.ld-leiste{display:contents}'
     +   '.ld-leiste-oben{display:flex;flex-wrap:wrap;gap:8px;order:1;margin:0 0 12px}.ld-leiste-oben .btn{flex:1 1 100%}'
-    +   '.ld-suche{order:2}.ld-schnellleiste{order:3}.ld-zaehler{order:4}.ld-tabelle,.ld-sammel{order:5}'
+    +   '.ld-suche{order:2}.ld-schnellleiste{order:3}.ld-zaehler{order:4}.ld-roll,.ld-sammel{order:5}'
     +   '.ld-leiste-unten{display:flex;flex-wrap:wrap;gap:8px;order:6;margin:4px 0 12px}'
-    +   '.ld-pushinfo{order:7}.ld-rank{order:8}.ld-feldfilter{order:9}'
+    +   '.ld-pushinfo{order:7}.ld-feldfilter{order:8}'
     +   '.ld-m-aus{display:none !important}'
-    +   '.ld-rank-wrap{overflow-x:visible;padding:0 10px 10px}'
+    +   '.ld-rank-wrap{overflow-x:visible}'
     +   '.ld-rank table,.ld-rank tbody,.ld-rank tr,.ld-rank td{display:block;min-width:0;width:auto}'
     +   '.ld-rank thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}'
     +   '.ld-rank tr{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;padding:8px 4px;border-bottom:1px solid var(--border)}'
@@ -1234,6 +1239,11 @@
     zaehlerAktualisieren();
     rankingZeichnen();
     sammelAktualisieren();
+    var rollt = S.roll ? S.roll.scrollTop : 0;
+    zeilenSetzen(box, l, gesamt);
+    if (S.roll) S.roll.scrollTop = rollt;            // nach dem Neuaufbau an derselben Stelle bleiben
+  }
+  function zeilenSetzen(box, l, gesamt) {
     box.replaceChildren();
     if (!l.length) { box.appendChild(h('div', { class: 'leer', text: leerText(gesamt) })); return; }
     l.slice(0, S.max).forEach(function (z) {
@@ -1247,7 +1257,7 @@
       })));
     }
   }
-  function filterGeaendert() { S.max = 100; clearTimeout(S.dbT); S.dbT = null; fuelleZeilen(); }
+  function filterGeaendert() { S.max = 100; clearTimeout(S.dbT); S.dbT = null; if (S.roll) S.roll.scrollTop = 0; fuelleZeilen(); }   // neues Ergebnis von oben zeigen
   /** Tippen in Suchfeld und Textfiltern: erst ca. 200 ms nach der letzten Eingabe filtern (Auswahlfelder sofort). */
   function verzoegert() { clearTimeout(S.dbT); S.dbT = setTimeout(filterGeaendert, 200); }
   /** Auswahlwerte aus den vorhandenen Anfragen, damit auch alte Werte filterbar sind. */
@@ -1321,7 +1331,7 @@
     if (f.sortK !== k) { f.sortK = k; f.sortR = erst; }
     else if (f.sortR === erst) f.sortR = erst === 'ab' ? 'auf' : 'ab';
     else { f.sortK = null; f.sortR = 'auf'; }
-    S.max = 100; fuelleZeilen();
+    filterGeaendert();
   }
   function kopfAktualisieren() {
     S.kopfKnoepfe.forEach(function (e) {
@@ -1391,16 +1401,8 @@
       else zelle = filterEingabe(feldDef(f[1]), 'ld-s-', true);
       fr.appendChild(h('div', {}, zelle));
     });
-    kopfAnpassen();
     return h('div', { class: 'ld-kopfbox' }, kopf, fr);
   }
-  /** Abstand der festen Kopfzeile nach oben = Höhe der Reiterleiste (die ist selbst fest). */
-  function kopfAnpassen() {
-    if (!S.root) return;
-    var tabs = document.querySelector('.tabs');
-    S.root.style.setProperty('--ld-top', (tabs ? tabs.offsetHeight : 52) + 'px');
-  }
-  window.addEventListener('resize', kopfAnpassen);
 
   /* ---------- Zeile im Speicher ersetzen (nach Speichern kommt die geänderte Zeile als antwort.lead) ---------- */
   function zeileSpeichern(lead) {
@@ -1579,7 +1581,7 @@
       var knopf = h('button', {
         type: 'button', class: 'linklike', text: g.label, 'aria-pressed': an ? 'true' : 'false',
         title: an ? 'Filter Verk. wieder aufheben' : 'Anfragen von ' + g.label + ' zeigen (Filter Verk.)',
-        onclick: function () { verkaeuferFilter(istRest ? KEIN_WERT : g.label); }
+        onclick: function () { verkaeuferFilter(istRest ? KEIN_WERT : g.label); c9DialogZu(body); }
       });
       function td(l, text, kl2, titel) { return h('td', { 'data-l': l, class: kl2 || '', text: text, title: titel || '' }); }
       return h('tr', { class: (gold ? 'platz1' : '') + (istRest ? ' rest' : '') },
@@ -1600,33 +1602,29 @@
     if (S.f.felder.verkaeufer && kz(S.f.felder.verkaeufer) === kz(wert)) delete S.f.felder.verkaeufer; else S.f.felder.verkaeufer = wert;
     felderSync(null); zaehlerAktualisieren(); filterGeaendert();
   }
-  function rankingBauen() {
+  /** Ranking im Fenster (Knopf „Ranking Verkäufer“). Ein Klick auf einen Namen filtert die Liste und schließt das Fenster. */
+  function dlgRanking() {
     S.rankBody = h('tbody');
     var th = ['', 'Verkäufer', 'Offen', 'Heute fällig', 'Überfällig', 'Über 7 Tage ohne Kontakt', 'Heute kontaktiert', 'Reaktion (Median, 30 Tage)', 'Termine (30 Tage)', 'Verkauft (30 Tage)'];
-    var det = h('details', { class: 'ld-rank' },
-      h('summary', {}, 'Ranking Verkäufer ', h('span', { class: 'ld-rank-hinweis', text: '– sortiert nach Verkauft, dann Termine, dann schnellster Reaktion (30 Tage); Klick auf einen Namen filtert die Liste' })),
+    var inhalt = h('div', { class: 'ld-rank' },
+      h('p', { class: 'ld-rank-hinweis', text: 'Sortiert nach Verkauft, dann Termine, dann schnellster Reaktion (30 Tage). Klick auf einen Namen filtert die Liste.' }),
       h('div', { class: 'ld-rank-wrap' }, h('table', {},
         h('thead', {}, h('tr', {}, th.map(function (x) { return h('th', { scope: 'col', text: x }); }))), S.rankBody)));
-    if (S.rankOffen === null) {
-      var gesp = lsGet(LS_RANK);
-      S.rankOffen = gesp === null ? !(window.matchMedia && matchMedia('(max-width:899px)').matches) : gesp === '1';
-    }
-    det.open = S.rankOffen;
-    det.addEventListener('toggle', function () {
-      if (det.open === S.rankOffen) return;          // das erste „toggle“ kommt vom Aufbau, nicht vom Klick: nichts merken
-      S.rankOffen = det.open; lsSet(LS_RANK, det.open ? '1' : '0');
-    });
-    return det;
+    rankingZeichnen();
+    var p = EG.dialog({ titel: 'Ranking Verkäufer', breit: true, keinFokus: true, inhalt: inhalt });
+    var dlg = inhalt.closest('.dlg'); if (dlg) dlg.classList.add('ld-rank-dlg');
+    return p.then(function () { S.rankBody = null; });
   }
 
   function zeichnen() {
     var root = S.root; if (!root) return;
     var me = S.me, out = [];
     root.classList.add('ld-root');   // am Handy: Spalte mit CSS-order (siehe CSS „Version 2.3“)
-    S.fEls = {}; S.kopf = null; S.sammelEl = null; S.rankBody = null; S.resetEl = null; clearTimeout(S.dbT); S.dbT = null;
+    var rollt = S.roll ? S.roll.scrollTop : 0;   // Rollstand der Liste über das Neuzeichnen retten
+    S.fEls = {}; S.kopf = null; S.roll = null; S.sammelEl = null; S.resetEl = null; clearTimeout(S.dbT); S.dbT = null;
     if (EG.demo) out.push(EG.banner('Demo: Die Anfragen sind erfunden. Aktionen wirken nur in diesem Fenster.', 'info'));
     if (me && me.testmodus) out.push(EG.banner([h('strong', { text: 'Testmodus' }), ' – nichts wird gespeichert. Kontakt und Neuanlage zeigen nur eine Vorschau.'], 'warn'));
-    // Am PC eine Reihe (die beiden Gruppen sind dort display:contents), am Handy „+ Neue Anfrage“ oben, der Rest unter der Liste.
+    // Am PC zwei Gruppen nebeneinander (links Anlegen und Ranking, rechts der Rest), am Handy „+ Neue Anfrage“ oben, der Rest unter der Liste.
     // „Benachrichtigungen einschalten“ nur am Handy ausgeblendet, sobald ein Gerät angemeldet ist (siehe pushInfo); „Test-Pop-up“ am Handy nur für den Chef.
     var leiste = [
       h('button', { type: 'button', class: 'btn btn-ghost', text: 'Aktualisieren', onclick: function () { laden(false); } }),
@@ -1645,7 +1643,8 @@
     out.push(h('div', { class: 'ld-leiste' },
       h('div', { class: 'ld-leiste-oben' },
         h('button', { type: 'button', class: 'btn btn-primary', text: '+ Neue Anfrage', onclick: dlgNeu }),
-        h('button', { type: 'button', class: 'btn btn-ghost', id: 'ld-b-wa', text: 'WhatsApp-Anfrage erfassen', onclick: function () { dlgWhatsapp().catch(EG.fehler); } })),
+        h('button', { type: 'button', class: 'btn btn-ghost', id: 'ld-b-wa', text: 'WhatsApp-Anfrage erfassen', onclick: function () { dlgWhatsapp().catch(EG.fehler); } }),
+        S.alle ? h('button', { type: 'button', class: 'btn btn-ghost ld-rankknopf', id: 'ld-b-rank', text: 'Ranking Verkäufer', 'aria-haspopup': 'dialog', onclick: function () { dlgRanking().catch(EG.fehler); } }) : null),
       h('div', { class: 'ld-leiste-unten' }, leiste)));
     out.push(h('div', { id: 'ld-push-info', class: 'ld-pushinfo' }));
 
@@ -1654,7 +1653,6 @@
       S.box = null; S.zahlEl = null; S.hinweisEl = null;
       out.push(h('p', { class: 'muted', text: 'Lade …' }));
     } else {
-      out.push(rankingBauen());
       if (istChef()) { S.sammelEl = sammelBauen(); out.push(S.sammelEl); }
       S.antwortBox = h('div', { class: 'ld-antw', hidden: true }); out.push(S.antwortBox); antwortenZeichnen();   // Paket C9: „n Antworten zum Prüfen“
 
@@ -1666,7 +1664,7 @@
       SCHNELL.forEach(function (s) {
         var b = h('button', {
           type: 'button', class: 'chip', 'aria-pressed': S.f.schnell === s[0] ? 'true' : 'false', text: s[1],
-          onclick: function () { S.f.schnell = s[0]; S.max = 100; fuelleZeilen(); }
+          onclick: function () { S.f.schnell = s[0]; filterGeaendert(); }
         });
         S.chipEls.push({ el: b, s: s });
         chips.appendChild(b);
@@ -1676,7 +1674,7 @@
         chips.appendChild(h('button', {
           type: 'button', class: 'chip', id: 'ld-meine', 'aria-pressed': S.f.nurMeine ? 'true' : 'false', text: 'Nur meine',
           title: 'Zeigt deine und die nicht zugeteilten Anfragen',
-          onclick: function () { S.f.nurMeine = !S.f.nurMeine; lsSet(LS_MEINE, S.f.nurMeine ? '1' : '0'); S.max = 100; fuelleZeilen(); }
+          onclick: function () { S.f.nurMeine = !S.f.nurMeine; lsSet(LS_MEINE, S.f.nurMeine ? '1' : '0'); filterGeaendert(); }
         }));
       }
       out.push(h('div', { class: 'leiste ld-schnellleiste' }, chips));
@@ -1692,17 +1690,16 @@
       S.zahlEl = h('span', {});
       S.hinweisEl = h('span', { class: 'ld-hinweis' });
       S.resetEl = h('button', { type: 'button', class: 'linklike', text: 'Filter zurücksetzen', hidden: !filterAktiv(), onclick: function () {
-        S.f.schnell = 'heute'; S.f.suche = ''; S.f.felder = {}; S.max = 100; zeichnen();
+        S.f.schnell = 'heute'; S.f.suche = ''; S.f.felder = {}; S.max = 100; S.roll = null; zeichnen();
       } });
       out.push(h('div', { class: 'ld-zaehler' }, S.zahlEl, S.hinweisEl, S.resetEl));
-      out.push(S.kopf);
-      S.box = h('div', { class: 'ld-tabelle ld-mitkopf', role: 'list' });
-      out.push(S.box);
+      S.box = h('div', { class: 'ld-tabelle', role: 'list' });
+      S.roll = h('div', { class: 'ld-roll' }, S.kopf, S.box);
+      out.push(S.roll);
     }
     root.replaceChildren.apply(root, out);
-    kopfAnpassen();
     pushInfo();
-    if (S.box) fuelleZeilen();
+    if (S.box) { fuelleZeilen(); S.roll.scrollTop = rollt; }
     if (S.alle && S.offenId) zeigeLead(S.offenId);
   }
 
