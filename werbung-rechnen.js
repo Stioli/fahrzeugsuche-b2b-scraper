@@ -136,6 +136,12 @@
     };
   }
 
-  return { zeitraeume: zeitraeume, ordnen: ordnen, summe: summe, ampel: ampel, laeuftAm: laeuftAm, rest: rest, kennzahlen: kennzahlen,
+  /** Sind seit „vorher“ alle genannten Kanäle neu abgerufen? Listen wie in werbung_dashboard().abrufe (letzter Abruf je Kanal). */
+  function abrufNeu(vorher, nachher, kanaele) {
+    function zeit(l, k) { var x = (l || []).filter(function (a) { return a.kanal === k; })[0]; return x ? +new Date(x.gestartet_am) : 0; }
+    return kanaele.every(function (k) { return zeit(nachher, k) > zeit(vorher, k); });
+  }
+
+  return { abrufNeu: abrufNeu, zeitraeume: zeitraeume, ordnen: ordnen, summe: summe, ampel: ampel, laeuftAm: laeuftAm, rest: rest, kennzahlen: kennzahlen,
     plus: plus, tageBis: tageBis, lokalerTag: lokalerTag, runden: runden, monatsEnde: monatsEnde };
 });
