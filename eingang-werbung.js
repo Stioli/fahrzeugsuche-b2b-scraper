@@ -1,5 +1,6 @@
-/* Stieber-App – Reiter „Werbung“: Anzeigen, Laufzeiten und Kosten (nur Admin)                    v1.0
+/* Stieber-App – Reiter „Werbung“: Anzeigen, Laufzeiten und Kosten (nur Admin)                    v1.1
    Liest nur: RPC public.werbung_dashboard() (Supabase prüft dort die Rolle). Ändert nichts bei Meta, Google oder OpenAI.
+   „Jetzt aktualisieren“: RPC public.werbung_jetzt_abrufen() holt Meta und OpenAI frisch (höchstens alle 5 Minuten), Google kommt täglich früh.
    Berechnung: werbung-rechnen.js (window.WB_RECHNEN). Demo (?demo=1): erfundene Zahlen, nichts verlässt die Seite. */
 (function () {
   'use strict';
@@ -14,14 +15,14 @@
   var AMPEL = { gruen: 'Läuft', gelb: 'Geplant', orange: 'Wartet auf Freigabe', rot: 'Beendet', grau: 'Status offen' };
   var BEREICH = { verkauf: 'Fahrzeugverkauf', werkstatt: 'Werkstatt', wohnmobil: 'Wohnmobil', recruiting: 'Personalsuche', marke: 'Marke', sonstiges: 'Sonstiges' };
   var ARTEN = { beitrag: 'Beitrag', schulung: 'Schulung', betrieb: 'Betrieb', abwesend: 'Abwesend', pruefung: 'Prüfung', frist: 'Frist', vorschlag: 'Vorschlag' };
-  var S = { root: null, d: null, boersen: false, offen: null, geladen: null, laedt: false };
+  var S = { root: null, d: null, boersen: false, offen: null, geladen: null, laedt: false, abruf: false };
+  var ABRUF_KANAELE = ['meta', 'openai'], ABRUF_TAKT = 4000, ABRUF_MAX = 15;   // höchstens 60 Sekunden warten
 
   function kanal(k) { return KANAELE.filter(function (x) { return x.k === k; })[0] || { k: k, t: k, lang: k }; }
   function eur(n) { return Number(n).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; }
   function tm(iso) { return iso.slice(8, 10) + '.' + iso.slice(5, 7) + '.'; }
   function tmj(iso) { return tm(iso) + iso.slice(0, 4); }
   function spanne(a, b) { return a === b ? tmj(a) : a.slice(0, 4) === b.slice(0, 4) ? tm(a) + ' bis ' + tmj(b) : tmj(a) + ' bis ' + tmj(b); }
-  function uhr(ts) { var d = new Date(ts); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function name(k) { return k.anzeigename || k.name; }
   function farbe(k) { return h('span', { class: 'wb-farbe wb-k-' + k, 'aria-hidden': 'true' }); }
   function punkt(a) { return h('span', { class: 'wb-punkt wb-a-' + a, 'aria-hidden': 'true' }); }
@@ -48,15 +49,43 @@
     } finally { S.laedt = false; }
   }
 
+  /** Knopf „Jetzt aktualisieren“: frische Zahlen holen lassen, auf das Ergebnis warten, neu zeichnen. */
+  async function abrufen() {
+    if (S.abruf) return;
+    S.abruf = true; zeichnen();
+    var text = '', art = 'ok';
+    try {
+      if (EG.demo) { await pause(800); S.d = demo(); text = 'Demo: Werte neu berechnet'; }
+      else {
+        var vorher = S.d.abrufe, start = await EG.sb.rpc('werbung_jetzt_abrufen');
+        if (start.error) throw start.error;
+        var neu = null, fertig = false, versuche = start.data && start.data.gestartet ? ABRUF_MAX : 0;
+        for (var i = 0; i < versuche && !fertig; i++) {
+          await pause(ABRUF_TAKT);
+          var r = await EG.sb.rpc('werbung_dashboard');
+          if (!r.error) { neu = r.data; fertig = R.abrufNeu(vorher, neu.abrufe, ABRUF_KANAELE); }
+        }
+        if (!neu) { var l = await EG.sb.rpc('werbung_dashboard'); if (l.error) throw l.error; neu = l.data; }
+        S.d = neu;
+        var fehler = (neu.abrufe || []).some(function (a) { return !a.ok && ABRUF_KANAELE.indexOf(a.kanal) >= 0; });
+        if (!versuche) text = 'Die Zahlen wurden in den letzten 5 Minuten schon abgerufen.';
+        else if (!fertig) { text = 'Der Abruf dauert länger. Bitte in einer Minute noch einmal antippen.'; art = 'info'; }
+        else if (fehler) { text = 'Nicht jeder Abruf hat geklappt, Hinweis siehe oben.'; art = 'fehler'; }
+        else text = 'Meta und OpenAI sind aktuell. Google kommt täglich zwischen 5 und 6 Uhr.';
+      }
+      S.geladen = new Date();
+    } catch (e) { EG.fehler(e); text = ''; }
+    S.abruf = false; zeichnen();
+    if (text) EG.toast(text, art);
+  }
+  function pause(ms) { return new Promise(function (f) { setTimeout(f, ms); }); }
+
   function zeichnen() {
     var jetzt = new Date(), heute = R.lokalerTag(jetzt), o = R.ordnen(S.d.kosten), root = S.root;
     root.innerHTML = '';
     root.appendChild(h('div', { class: 'wb-kopf' },
       h('div', null, h('h2', { text: 'Werbung: Anzeigen und Kosten' }), h('p', { class: 'muted klein', text: standText(o) })),
-      h('button', { class: 'btn btn-ghost btn-klein', type: 'button', text: 'Jetzt aktualisieren', onclick: function (e) {
-        var b = e.currentTarget; b.disabled = true; b.textContent = 'Wird aktualisiert …';
-        laden(false).then(function () { EG.toast('Werte neu berechnet, Stand ' + uhr(S.geladen) + ' Uhr', 'ok'); });
-      } })));
+      h('button', { class: 'btn btn-ghost btn-klein', type: 'button', text: S.abruf ? 'Wird abgerufen …' : 'Jetzt aktualisieren', title: 'Holt Meta und OpenAI frisch. Google kommt täglich zwischen 5 und 6 Uhr.', disabled: S.abruf, onclick: abrufen })));
     if (EG.demo) root.appendChild(EG.banner('Demo: erfundene Anzeigen und Beträge.', 'info'));
     (S.d.abrufe || []).filter(function (a) { return !a.ok; }).forEach(function (a) {
       root.appendChild(EG.banner('Der letzte Abruf von ' + kanal(a.kanal).t + ' am ' + EG.fmtZeit(a.gestartet_am) + ' hat nicht geklappt. ' + (a.hinweis || ''), 'warn'));
