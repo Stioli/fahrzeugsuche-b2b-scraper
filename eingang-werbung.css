@@ -1,0 +1,85 @@
+/* Reiter „Werbung“ (nur Admin) – Stieber-CI, Kanalfarben auf Farbenblindheit geprüft (02.01.2027) */
+#tab-werbung{--k-meta:#007BFF;--k-google:#0B9488;--k-openai:#7C4DDB;--k-mobile:#C04A8A;--k-as24:#A8711A;--orange:#F08A24}
+.wb-k-meta{background:var(--k-meta)}.wb-k-google{background:var(--k-google)}.wb-k-openai{background:var(--k-openai)}.wb-k-mobile{background:var(--k-mobile)}.wb-k-as24{background:var(--k-as24)}
+.wb-a-gruen{background:var(--gruen)}.wb-a-gelb{background:var(--gold)}.wb-a-orange{background:var(--orange)}.wb-a-rot{background:var(--rot)}.wb-a-grau{background:#9AA8BC}
+.wb-kopf{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.wb-farbe{display:inline-block;width:12px;height:12px;border-radius:4px;flex:none}
+.wb-punkt{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none}
+.wb-status{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--sub)}
+.wb-status b{color:var(--ink);font-size:16px}
+.wb-legende{display:flex;gap:6px 16px;flex-wrap:wrap}
+.wb-kacheln{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.wb-kachel{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;min-width:0}
+.wb-kachel-t{font-size:15px;color:var(--sub);font-weight:600}
+.wb-kachel-w{font-family:var(--font-heading);font-weight:800;font-size:32px;line-height:1.25}
+.wb-kachel-w.wb-klein{font-size:20px;padding:6px 0 4px}
+.wb-kachel-u{font-size:14px;color:var(--sub);overflow-wrap:anywhere}
+/* Zeitstrahl */
+.wb-zs{margin-top:8px}
+.wb-zs-zeile{display:grid;grid-template-columns:280px minmax(0,1fr);gap:12px;align-items:center;padding:6px 0;border-top:1px solid var(--border)}
+.wb-zs-zeile:focus-visible{outline:3px solid var(--blau);outline-offset:2px;border-radius:6px}
+.wb-zs-kopf{border-top:none}
+.wb-zs-name{display:flex;gap:8px;align-items:flex-start;min-width:0}
+.wb-zs-name .wb-punkt{margin-top:5px}
+.wb-zs-name>div{min-width:0}
+.wb-zs-t{font-weight:600;font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+.wb-zs-u{font-size:14px;color:var(--sub);line-height:1.35}
+.wb-zs-gruppe{display:flex;gap:8px;align-items:center;font-family:var(--font-heading);font-weight:700;font-size:15px;padding:14px 0 6px}
+.wb-zs-achse{position:relative;height:38px}
+.wb-zs-achse span{position:absolute;top:0;text-align:center;line-height:1.25}
+.wb-zs-achse b{display:block;font-size:14px;font-weight:600}
+.wb-zs-achse i{display:block;font-size:12px;font-style:normal;color:var(--sub)}
+.wb-zs-achse .we b{color:var(--sub);font-weight:400}
+.wb-zs-achse .heute{background:var(--blau-dark);border-radius:8px}
+.wb-zs-achse .heute b,.wb-zs-achse .heute i{color:#fff;font-weight:700}
+.wb-zs-bahn{position:relative;height:22px;background:var(--bg);border-radius:6px}
+.wb-zs-balken{position:absolute;top:4px;height:14px;border-radius:4px}
+.wb-zs-balken.links{border-top-left-radius:0;border-bottom-left-radius:0}
+.wb-zs-balken.rechts{border-top-right-radius:0;border-bottom-right-radius:0}
+.wb-zs-heute{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--blau-dark);z-index:1}
+/* Kosten */
+.wb-wahl{display:flex;border:2px solid var(--border);border-radius:14px;overflow:hidden}
+.wb-wahl button{min-height:44px;padding:0 14px;border:none;background:#fff;color:var(--blau-dark);font-family:var(--font-heading);font-weight:700;font-size:15px;cursor:pointer}
+.wb-wahl button[aria-pressed="true"]{background:var(--blau-dark);color:#fff}
+.wb-wahl button:focus-visible,.wb-zeit:focus-visible,.wb-auf summary:focus-visible{outline:3px solid var(--blau);outline-offset:-3px}
+.wb-zeit{display:grid;grid-template-columns:190px minmax(0,1fr) 150px;gap:12px;align-items:center;width:100%;min-height:58px;padding:8px 4px;background:none;border:none;border-top:1px solid var(--border);font:inherit;color:inherit;text-align:left;cursor:pointer}
+.wb-zeit:hover{background:var(--bg)}
+.wb-zeit-t b,.wb-zeit-t span{display:block}
+.wb-zeit-s{text-align:right;font-weight:700;font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wb-zeit-s.wb-leer{font-weight:400;font-size:15px;color:var(--sub);white-space:normal}
+.wb-balken{display:flex;gap:2px;height:20px}
+.wb-balken span{min-width:2px}
+.wb-balken span:last-child{border-radius:0 4px 4px 0}
+.wb-hinweis{display:block;font-size:14px;color:var(--sub);margin-top:2px}
+.wb-detail{background:var(--bg);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.wb-detail-k{display:flex;justify-content:space-between;gap:10px;padding-top:8px;font-variant-numeric:tabular-nums}
+.wb-detail-k>b{white-space:nowrap}
+.wb-gruppe{font-family:var(--font-heading);font-weight:700;font-size:15px;padding:14px 0 6px}
+.wb-kamp{list-style:none;margin:2px 0 2px 18px}
+.wb-kamp li{display:flex;justify-content:space-between;gap:12px;font-size:15px;padding:3px 0;font-variant-numeric:tabular-nums}
+.wb-kamp li span:last-child{white-space:nowrap}
+/* Listen */
+.wb-liste{list-style:none}
+.wb-anz{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:6px 14px;padding:12px 0;border-top:1px solid var(--border);font-size:15px}
+.wb-anz:first-child{border-top:none}
+.wb-anz.wb-zahl{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr)}
+.wb-anz-t{display:flex;gap:8px;align-items:flex-start;min-width:0}
+.wb-anz-t>.wb-punkt,.wb-anz-t>.wb-farbe{margin-top:6px}
+.wb-anz-n{grid-column:1/-1;padding-left:20px}
+.wb-lab{display:block;font-size:13px;color:var(--sub)}
+.wb-auf summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-family:var(--font-heading);font-weight:700;color:var(--blau-dark)}
+.wb-auf summary::before{content:'▸';margin-right:8px}
+.wb-auf[open] summary::before{content:'▾'}
+@media (max-width:900px){.wb-kacheln{grid-template-columns:repeat(2,minmax(0,1fr))}.wb-zs-zeile{grid-template-columns:210px minmax(0,1fr)}}
+@media (max-width:700px){
+  .wb-zs-zeile{grid-template-columns:minmax(0,1fr);gap:4px}
+  .wb-zs-kopf .wb-zs-name{display:none}
+  .wb-zeit{grid-template-columns:minmax(0,1fr) auto}
+  .wb-zeit-b{grid-column:1/-1;grid-row:2}
+  .wb-zeit-s.wb-leer{max-width:140px}
+  .wb-anz{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wb-anz-t{grid-column:1/-1}
+  .wb-anz.wb-zahl{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wb-anz.wb-zahl>div:last-child{grid-column:1/-1}
+  .wb-kachel{padding:12px}.wb-kachel-w{font-size:28px}.wb-kachel-w.wb-klein{font-size:18px}
+}
